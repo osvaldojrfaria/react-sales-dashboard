@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { api } from '../../api/client'
@@ -13,6 +14,7 @@ import { Select } from '../../components/Select'
 import { EmptyState, ErrorState, Loading } from '../../components/States'
 import { StatusBadge } from '../../components/StatusBadge'
 import { useI18n } from '../../i18n/context'
+import { useToast } from '../../toast/context'
 import { downloadText } from '../../lib/download'
 import { useUrlParams } from '../../lib/useUrlParams'
 
@@ -29,9 +31,15 @@ export default function OrdersPage() {
   const { params, update, clear } = useUrlParams()
   const query = parseOrderQuery(params)
   const { data, isPending, isError, isPlaceholderData, refetch } = useOrders(query)
+  const notify = useToast()
   const exporter = useMutation({
     mutationFn: () => api.exportOrders(query),
-    onSuccess: (csv) => downloadText(csv, 'orders.csv', 'text/csv;charset=utf-8'),
+    onSuccess: (csv) => {
+      downloadText(csv, 'orders.csv', 'text/csv;charset=utf-8')
+      const rows = csv.trimEnd().split('\r\n').length - 1
+      notify('success', t('orders.exported', { count: fmt.number(rows) }))
+    },
+    onError: () => notify('error', t('orders.exportError')),
   })
 
   const columns = useMemo<Columns<OrderRow>>(
@@ -74,10 +82,10 @@ export default function OrdersPage() {
           disabled={exporter.isPending}
           onClick={() => exporter.mutate()}
         >
+          <Download size={16} aria-hidden />
           {exporter.isPending ? t('orders.exporting') : t('orders.export')}
         </button>
       </div>
-      {exporter.isError && <ErrorState message={t('orders.exportError')} />}
 
       <div className="filters" role="search">
         <SearchInput

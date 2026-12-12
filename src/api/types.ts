@@ -78,6 +78,17 @@ export interface Kpi {
 
 export type Granularity = 'day' | 'week' | 'month'
 
+/** One bucket of the time series. `previous*` is the same bucket one period earlier. */
+export interface SeriesPoint {
+  date: string
+  end: string
+  revenue: number
+  orders: number
+  cancelled: number
+  previous: number | null
+  previousDate: string | null
+}
+
 export interface Summary {
   period: Period
   from: string
@@ -89,7 +100,11 @@ export interface Summary {
     avgOrderValue: Kpi
     cancellationRate: Kpi
   }
-  revenueSeries: { date: string; revenue: number; orders: number }[]
+  previousFrom: string | null
+  previousTo: string | null
+  revenueSeries: SeriesPoint[]
+  statusMix: { status: OrderStatus; orders: number }[]
+  channelMix: { channel: Channel; orders: number; revenue: number }[]
   revenueByRegion: { region: Region; revenue: number; orders: number }[]
   topProducts: { productId: string; name: string; category: Category; revenue: number; units: number }[]
 }

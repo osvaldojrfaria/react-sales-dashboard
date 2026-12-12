@@ -77,6 +77,25 @@ describe('summary', () => {
     expect(s.topProducts).toHaveLength(5)
   })
 
+  it('aligns the previous period bucket by bucket', () => {
+    const s = db.summary('13w')
+    expect(s.previousTo).toBe('2026-08-31')
+    expect(s.revenueSeries.every((p) => p.previous !== null && p.previousDate! < s.from)).toBe(true)
+    const sum = s.revenueSeries.reduce((a, p) => a + p.previous!, 0)
+    expect(sum).toBeCloseTo(s.kpis.revenue.previous!, 0)
+    expect(db.summary('24m').revenueSeries.every((p) => p.previous === null)).toBe(true)
+  })
+
+  it('splits orders by status and channel', () => {
+    const s = db.summary('12m')
+    const byStatus = s.statusMix.reduce((a, x) => a + x.orders, 0)
+    expect(byStatus).toBe(s.kpis.orders.current)
+    expect(s.channelMix.reduce((a, x) => a + x.orders, 0)).toBe(byStatus)
+    const cancelled = s.statusMix.find((x) => x.status === 'cancelled')!.orders
+    expect(cancelled / byStatus).toBeCloseTo(s.kpis.cancellationRate.current, 5)
+    expect(s.revenueSeries.reduce((a, p) => a + p.cancelled, 0)).toBe(cancelled)
+  })
+
   it('compares with the previous period when the data has it', () => {
     expect(db.summary('13w').kpis.orders.previous).toBeGreaterThan(0)
     expect(db.summary('24m').kpis.orders.previous).toBeNull()

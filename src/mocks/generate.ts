@@ -12,9 +12,10 @@ import {
 import { addDays, daysBetween, toDate } from '../lib/dates'
 import { mulberry32 } from './random'
 
+import { DATA_END, DATA_START } from '../api/meta'
+
 /** Fictitious e-commerce company, 24 months of history. */
-export const DATA_START = '2024-12-01'
-export const DATA_END = '2026-11-30'
+export { DATA_END, DATA_START }
 export const DEFAULT_SEED = 20241201
 
 export interface Dataset {

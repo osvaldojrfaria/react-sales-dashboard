@@ -4,13 +4,20 @@ import { describe, expect, it, vi } from 'vitest'
 import { renderApp } from '../test/render'
 import { dataset, db, server } from '../test/server'
 
+const regionName = {
+  na: 'North America',
+  eu: 'Europe',
+  latam: 'Latin America',
+  apac: 'Asia Pacific',
+  mea: 'Middle East & Africa',
+}
 const failWith = (status: number) => http.get('*/api/*', () => new HttpResponse(null, { status }))
 
 describe('overview', () => {
   it('shows the KPIs for the period in the URL', async () => {
     const { user, search } = renderApp('/?period=30d')
     const kpis = db.summary('30d').kpis
-    const revenue = await screen.findByRole('heading', { name: 'Revenue', level: 3 })
+    const revenue = await screen.findByRole('heading', { name: 'Revenue', level: 2 })
     expect(revenue.parentElement).toHaveTextContent(
       new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(kpis.revenue.current),
     )
@@ -18,15 +25,40 @@ describe('overview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Last 24 months' }))
     expect(search().get('period')).toBe('24m')
-    expect(await screen.findAllByText('No earlier period in the data')).toHaveLength(4)
+    expect(await screen.findAllByText('No earlier period in the data')).toHaveLength(3)
+    expect(document.querySelector('.hero-note')).toHaveTextContent('No earlier period in the data')
   })
 
-  it('renders charts with a text summary and a table view', async () => {
-    renderApp('/')
-    expect(await screen.findByRole('img', { name: /Line chart: revenue/ })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /Bar chart: revenue by region/ })).toBeInTheDocument()
-    expect(screen.getAllByText('Show data as a table')).toHaveLength(2)
-    expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(5)
+  it('states the finding as the headline and links charts to orders', async () => {
+    const { user, router } = renderApp('/?period=12m')
+    const s = db.summary('12m')
+    const change = (s.kpis.revenue.current - s.kpis.revenue.previous!) / s.kpis.revenue.previous!
+    const pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(
+      Math.abs(change),
+    )
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: `Revenue ${change > 0 ? 'up' : 'down'} ${pct} in the last 12 months`,
+      }),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Line chart: revenue/ })).toBeInTheDocument()
+    expect(screen.getAllByText('Previous period').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'Orders by status' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Sales channels' })).toBeInTheDocument()
+
+    const top = s.revenueByRegion[0]
+    await user.click(screen.getByRole('link', { name: new RegExp(`^${regionName[top.region]}`) }))
+    expect(router.state.location.pathname).toBe('/orders')
+    expect(router.state.location.search).toBe(`?region=${top.region}&from=${s.from}&to=${s.to}`)
+  })
+
+  it('shows totals without a comparison when there is no earlier period', async () => {
+    renderApp('/?period=24m')
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /in revenue in the last 24 months$/ }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Previous period')).not.toBeInTheDocument()
   })
 
   it('shows an error with a retry that works', async () => {
@@ -35,7 +67,7 @@ describe('overview', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the data.')
     server.resetHandlers()
     await user.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('heading', { name: 'Revenue', level: 3 })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Revenue', level: 2 })).toBeInTheDocument()
   })
 })
 
@@ -183,6 +215,16 @@ describe('customers', () => {
 })
 
 describe('app shell', () => {
+  it('keeps the layout when a page crashes', async () => {
+    server.use(http.get('*/api/summary', () => HttpResponse.json({ broken: true })))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { user } = renderApp('/')
+    expect(await screen.findByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Orders' }))
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+    vi.restoreAllMocks()
+  })
+
   it('switches theme and language, and remembers both', async () => {
     const { user } = renderApp('/')
     await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))

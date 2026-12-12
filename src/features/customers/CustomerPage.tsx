@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '../../api/client'
@@ -41,7 +42,7 @@ export default function CustomerPage() {
     <>
       <p>
         <Link to="/customers" className="back-link">
-          <span aria-hidden="true">← </span>
+          <ArrowLeft size={16} aria-hidden />
           {t('customer.back')}
         </Link>
       </p>

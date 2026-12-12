@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { PAGE_SIZES } from '../api/query'
 import { useI18n } from '../i18n/context'
 import { Select } from './Select'
@@ -24,11 +25,13 @@ export function Pager({ page, size, total, onPage, onSize }: Props) {
       <span className="pager-status" aria-live="polite">
         {t('pager.status', { page: fmt.number(page), pages: fmt.number(pages) })}
       </span>
-      <button type="button" className="button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
-        <span aria-hidden="true">‹</span> <span className="visually-hidden">{t('pager.prev')}</span>
+      <button type="button" className="icon-button" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        <ChevronLeft size={18} aria-hidden />
+        <span className="visually-hidden">{t('pager.prev')}</span>
       </button>
-      <button type="button" className="button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
-        <span className="visually-hidden">{t('pager.next')}</span> <span aria-hidden="true">›</span>
+      <button type="button" className="icon-button" disabled={page >= pages} onClick={() => onPage(page + 1)}>
+        <span className="visually-hidden">{t('pager.next')}</span>
+        <ChevronRight size={18} aria-hidden />
       </button>
     </nav>
   )

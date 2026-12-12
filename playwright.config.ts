@@ -16,7 +16,7 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'npx vite preview --port 4173 --strictPort',
+    command: 'npx vite preview --port 4173 --strictPort --bypass-lock',
     url: 'http://localhost:4173',
     reuseExistingServer: false,
   },

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 export async function startPreview(port) {
   const server = spawn(
     'node_modules/.bin/vite',
-    ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    ['preview', '--host', '127.0.0.1', '--port', String(port), '--strictPort', '--bypass-lock'],
     {
       stdio: 'ignore',
     },

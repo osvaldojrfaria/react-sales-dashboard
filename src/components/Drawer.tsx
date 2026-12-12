@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useI18n } from '../i18n/context'
 
@@ -60,7 +61,7 @@ export function Drawer({
         <header className="drawer-header">
           <h2 id={titleId}>{title}</h2>
           <button ref={closeButton} type="button" className="icon-button" onClick={() => close.current()}>
-            <span aria-hidden="true">✕</span>
+            <X size={18} aria-hidden />
             <span className="visually-hidden">{t('order.close')}</span>
           </button>
         </header>

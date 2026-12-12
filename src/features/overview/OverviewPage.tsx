@@ -1,89 +1,141 @@
 import { parsePeriod } from '../../api/query'
 import { useSummary } from '../../api/queries'
-import { PERIODS } from '../../api/types'
-import { ErrorState, Loading } from '../../components/States'
+import { PERIODS, type Summary } from '../../api/types'
 import { KpiCard } from '../../components/KpiCard'
-import { useI18n } from '../../i18n/context'
+import { ErrorState } from '../../components/States'
+import { useI18n, type I18n } from '../../i18n/context'
 import { useUrlParams } from '../../lib/useUrlParams'
-import { RegionChart, RevenueChart } from './charts'
+import { RegionBars, RevenueChart, StatusAndChannels, TopProducts } from './charts'
+
+/** The page title states the finding, like a newspaper headline. */
+function headline({ t, fmt }: I18n, s: Summary) {
+  const { revenue, orders, avgOrderValue } = s.kpis
+  const period = t(`phrase.${s.period}`)
+  const sub = { orders: fmt.number(orders.current), aov: fmt.currency(avgOrderValue.current) }
+  if (revenue.previous === null || s.previousFrom === null || s.previousTo === null)
+    return {
+      title: t('headline.total', { value: fmt.compactCurrency(revenue.current), period }),
+      sub: t('headline.subTotal', sub),
+    }
+  const change = (revenue.current - revenue.previous) / revenue.previous
+  const key = Math.abs(change) < 0.005 ? 'headline.flat' : change > 0 ? 'headline.up' : 'headline.down'
+  return {
+    title: t(key, { change: fmt.percent(Math.abs(change)), period }),
+    sub: t('headline.sub', { ...sub, prevFrom: fmt.day(s.previousFrom), prevTo: fmt.date(s.previousTo) }),
+  }
+}
 
 export default function OverviewPage() {
-  const { t, fmt } = useI18n()
+  const i18n = useI18n()
+  const { t, fmt } = i18n
   const { params, update } = useUrlParams()
   const period = parsePeriod(params)
-  const { data, isPending, isError, refetch } = useSummary(period)
+  const { data, isPending, isError, isPlaceholderData, refetch } = useSummary(period)
+  const head = data && headline(i18n, data)
+  const series = data?.revenueSeries ?? []
+
+  const revenue = data?.kpis.revenue
 
   return (
     <>
       <title>{`${t('nav.overview')} · ${t('app.name')}`}</title>
-      <div className="page-header">
-        <div>
-          <h1>{t('nav.overview')}</h1>
-          {data && <p className="muted">{t('app.dataNote', { date: fmt.date(data.to) })}</p>}
+      <section className="hero" aria-labelledby="overview-title" aria-busy={isPlaceholderData || undefined}>
+        <div className="hero-top">
+          <div>
+            <p className="kicker">
+              {data ? `${fmt.day(data.from)} – ${fmt.date(data.to)}` : t('nav.overview')}
+            </p>
+            <h1 className="headline" id="overview-title">
+              {head?.title ?? t('nav.overview')}
+            </h1>
+            {head && <p className="hero-sub">{head.sub}</p>}
+          </div>
+          <div className="hero-side">
+            <div className="segmented" role="group" aria-label={t('period.label')}>
+              {PERIODS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={p === period}
+                  onClick={() => update({ period: p })}
+                >
+                  {t(`period.${p}`)}
+                </button>
+              ))}
+            </div>
+            {revenue && (
+              <div className="hero-figure">
+                <h2 className="kpi-label">{t('kpi.revenue')}</h2>
+                <p className="hero-value">{fmt.compactCurrency(revenue.current)}</p>
+                <p className="hero-note">
+                  {fmt.currency(revenue.current)}
+                  <br />
+                  {revenue.previous === null
+                    ? t('kpi.noPrevious')
+                    : t('kpi.previousValue', { value: fmt.compactCurrency(revenue.previous) })}
+                </p>
+              </div>
+            )}
+          </div>
         </div>
-        <div className="segmented" role="group" aria-label={t('period.label')}>
-          {PERIODS.map((p) => (
-            <button key={p} type="button" aria-pressed={p === period} onClick={() => update({ period: p })}>
-              {t(`period.${p}`)}
-            </button>
-          ))}
-        </div>
-      </div>
+        {isPending ? (
+          <div className="skeleton hero-skeleton" role="status">
+            <span className="visually-hidden">{t('state.loading')}</span>
+          </div>
+        ) : isError ? (
+          <ErrorState onRetry={() => void refetch()} />
+        ) : (
+          <>
+            <RevenueChart summary={data} />
+          </>
+        )}
+      </section>
 
-      {isPending ? (
-        <Loading rows={4} />
-      ) : isError ? (
-        <ErrorState onRetry={() => void refetch()} />
-      ) : (
-        <>
+      {data && (
+        <div className="overview-body" aria-busy={isPlaceholderData || undefined}>
           <h2 className="visually-hidden" id="kpi-title">
             {t('kpi.title')}
           </h2>
-          <section className="kpi-grid" aria-labelledby="kpi-title">
-            <KpiCard label={t('kpi.revenue')} kpi={data.kpis.revenue} format={fmt.currency} />
-            <KpiCard label={t('kpi.orders')} kpi={data.kpis.orders} format={fmt.number} />
-            <KpiCard label={t('kpi.avgOrderValue')} kpi={data.kpis.avgOrderValue} format={fmt.currency} />
+          <section className="kpis" aria-labelledby="kpi-title">
+            <KpiCard
+              label={t('kpi.orders')}
+              kpi={data.kpis.orders}
+              format={fmt.number}
+              trend={series.map((p) => p.orders)}
+            />
+            <KpiCard
+              label={t('kpi.avgOrderValue')}
+              kpi={data.kpis.avgOrderValue}
+              format={fmt.currency}
+              trend={series.map((p) => (p.orders > p.cancelled ? p.revenue / (p.orders - p.cancelled) : 0))}
+            />
             <KpiCard
               label={t('kpi.cancellationRate')}
               kpi={data.kpis.cancellationRate}
               format={fmt.percent}
               higherIsBetter={false}
+              trend={series.map((p) => (p.orders ? p.cancelled / p.orders : 0))}
             />
           </section>
 
-          <section className="card" aria-labelledby="revenue-title">
-            <h2 id="revenue-title">{t('chart.revenue')}</h2>
-            <RevenueChart data={data.revenueSeries} granularity={data.granularity} />
-          </section>
-
-          <div className="grid-2">
+          <div className="grid-3">
             <section className="card" aria-labelledby="regions-title">
-              <h2 id="regions-title">{t('chart.regions')}</h2>
-              <RegionChart data={data.revenueByRegion} />
+              <div className="card-head">
+                <h2 id="regions-title">{t('chart.regions')}</h2>
+              </div>
+              <RegionBars summary={data} />
+            </section>
+            <section className="card" aria-label={t('chart.status')}>
+              <StatusAndChannels summary={data} />
             </section>
             <section className="card" aria-labelledby="products-title">
-              <h2 id="products-title">{t('chart.topProducts')}</h2>
-              <ol className="rank-list">
-                {data.topProducts.map((p) => (
-                  <li key={p.productId}>
-                    <div className="rank-main">
-                      <span className="rank-name">{p.name}</span>
-                      <span className="muted">
-                        {t(`category.${p.category}`)} · {fmt.number(p.units)} {t('col.units').toLowerCase()}
-                      </span>
-                    </div>
-                    <span className="rank-value">{fmt.currency(p.revenue)}</span>
-                    <span
-                      className="rank-bar"
-                      aria-hidden="true"
-                      style={{ inlineSize: `${(p.revenue / data.topProducts[0].revenue) * 100}%` }}
-                    />
-                  </li>
-                ))}
-              </ol>
+              <div className="card-head">
+                <h2 id="products-title">{t('chart.topProducts')}</h2>
+              </div>
+              <TopProducts summary={data} />
             </section>
           </div>
-        </>
+        </div>
       )}
     </>
   )

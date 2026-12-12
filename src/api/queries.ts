@@ -17,7 +17,11 @@ export function createQueryClient(): QueryClient {
 }
 
 export const useSummary = (period: Period) =>
-  useQuery({ queryKey: ['summary', period], queryFn: ({ signal }) => api.summary(period)(signal) })
+  useQuery({
+    queryKey: ['summary', period],
+    queryFn: ({ signal }) => api.summary(period)(signal),
+    placeholderData: keepPreviousData,
+  })
 
 export const useOrders = (query: OrderQuery) =>
   useQuery({

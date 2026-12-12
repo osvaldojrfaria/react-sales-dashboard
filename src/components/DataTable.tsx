@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { flexRender, useTable, type RowData, type SortingState } from '@tanstack/react-table'
 import { features, type Columns } from './table'
 
@@ -63,7 +64,13 @@ export function DataTable<T extends RowData>({
                       >
                         {label}
                         <span className="sort-icon" aria-hidden="true">
-                          {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
+                          {sorted === 'asc' ? (
+                            <ArrowUp size={14} />
+                          ) : sorted === 'desc' ? (
+                            <ArrowDown size={14} />
+                          ) : (
+                            <ArrowUpDown size={14} />
+                          )}
                         </span>
                       </button>
                     ) : (

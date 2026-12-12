@@ -1,3 +1,4 @@
+import { TriangleAlert } from 'lucide-react'
 import { useI18n } from '../i18n/context'
 
 export function Loading({ rows = 6 }: { rows?: number }) {
@@ -16,6 +17,9 @@ export function ErrorState({ onRetry, message }: { onRetry?: () => void; message
   const { t } = useI18n()
   return (
     <div role="alert" className="state state-error">
+      <span className="state-icon">
+        <TriangleAlert size={24} aria-hidden />
+      </span>
       <p>{message ?? t('state.error')}</p>
       {onRetry && (
         <button type="button" className="button" onClick={onRetry}>

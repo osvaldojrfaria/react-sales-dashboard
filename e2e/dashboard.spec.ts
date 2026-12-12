@@ -2,7 +2,7 @@ import { expect, test } from './fixtures'
 
 test('overview: KPIs, charts and period switch', async ({ page, a11y }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Revenue', level: 3 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Revenue', level: 2, exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: /Line chart: revenue/ })).toBeVisible()
   await expect(page.locator('.recharts-line-curve')).toBeVisible()
   await a11y(page)
@@ -74,7 +74,7 @@ test('dark theme and Portuguese, both remembered', async ({ page, a11y }) => {
   await page.getByLabel('Language').selectOption('pt')
   await expect(page.getByRole('heading', { name: 'Visão geral', level: 1 })).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await expect(page.getByRole('heading', { name: 'Receita', level: 3 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Receita', level: 2, exact: true })).toBeVisible()
   await a11y(page)
 
   await page.reload()

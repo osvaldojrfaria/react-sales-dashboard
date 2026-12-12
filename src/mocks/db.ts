@@ -1,4 +1,5 @@
 import type { CustomerQuery, OrderQuery } from '../api/query'
+import { CHANNELS, ORDER_STATUSES } from '../api/types'
 import type {
   CustomerDetail,
   CustomerRow,
@@ -6,9 +7,11 @@ import type {
   Kpi,
   Order,
   OrderRow,
+  OrderStatus,
   Page,
   Period,
   Region,
+  SeriesPoint,
   SortDir,
   Summary,
 } from '../api/types'
@@ -66,6 +69,24 @@ function kpis(orders: Order[]) {
   }
 }
 
+/** Time buckets from `start` to `end`: days, 7-day weeks counted from `start`, or calendar months. */
+function buckets(start: string, end: string, granularity: Granularity) {
+  const keyOf = (date: string) =>
+    granularity === 'day'
+      ? date
+      : granularity === 'week'
+        ? addDays(start, Math.floor(daysBetween(start, date) / 7) * 7)
+        : `${date.slice(0, 7)}-01`
+  const byKey = new Map<string, Omit<SeriesPoint, 'previous' | 'previousDate'>>()
+  for (let date = start; date <= end; date = addDays(date, 1)) {
+    const key = keyOf(date)
+    const point = byKey.get(key)
+    if (point) point.end = date
+    else byKey.set(key, { date: key < start ? start : key, end: date, revenue: 0, orders: 0, cancelled: 0 })
+  }
+  return { points: [...byKey.values()], at: (date: string) => byKey.get(keyOf(date))! }
+}
+
 export function createDb({ orders, customers, products: catalog }: Dataset) {
   const productById = new Map(catalog.map((p) => [p.id, p]))
   const orderById = new Map(orders.map((o) => [o.id, o]))
@@ -102,31 +123,37 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
       const to = DATA_END
       const length = daysBetween(from, to) + 1
       const previousFrom = addDays(from, -length)
+      const hasPrevious = previousFrom >= DATA_START
+      const previousTo = addDays(from, -1)
       const current = between(from, to)
-      const previous = previousFrom >= DATA_START ? kpis(between(previousFrom, addDays(from, -1))) : null
+      const previous = hasPrevious ? between(previousFrom, previousTo) : []
       const now = kpis(current)
-      const kpi = (key: keyof typeof now): Kpi => ({ current: now[key], previous: previous?.[key] ?? null })
+      const before = hasPrevious ? kpis(previous) : null
+      const kpi = (key: keyof typeof now): Kpi => ({ current: now[key], previous: before?.[key] ?? null })
 
       const granularity = GRANULARITY[period]
-      const bucketOf = (date: string) =>
-        granularity === 'day'
-          ? date
-          : granularity === 'week'
-            ? addDays(from, Math.floor(daysBetween(from, date) / 7) * 7)
-            : `${date.slice(0, 7)}-01`
-      const series = new Map<string, { date: string; revenue: number; orders: number }>()
-      for (let date = from; date <= to; date = addDays(date, 1)) {
-        const key = bucketOf(date)
-        if (!series.has(key)) series.set(key, { date: key, revenue: 0, orders: 0 })
-      }
+      const series = buckets(from, to, granularity)
+      const previousSeries = hasPrevious ? buckets(previousFrom, previousTo, granularity) : null
       const regions = new Map<Region, { region: Region; revenue: number; orders: number }>()
       const products = new Map<string, Summary['topProducts'][number]>()
+      const statuses = new Map<OrderStatus, number>(ORDER_STATUSES.map((status) => [status, 0]))
+      const channels = new Map(CHANNELS.map((channel) => [channel, { channel, orders: 0, revenue: 0 }]))
 
+      for (const order of previous) {
+        if (order.status !== 'cancelled') previousSeries!.at(order.date).revenue += order.total
+      }
       for (const order of current) {
-        if (order.status === 'cancelled') continue
-        const point = series.get(bucketOf(order.date))!
-        point.revenue += order.total
+        const point = series.at(order.date)
         point.orders++
+        statuses.set(order.status, statuses.get(order.status)! + 1)
+        const channel = channels.get(order.channel)!
+        channel.orders++
+        if (order.status === 'cancelled') {
+          point.cancelled++
+          continue
+        }
+        point.revenue += order.total
+        channel.revenue += order.total
         const region = regions.get(order.region) ?? { region: order.region, revenue: 0, orders: 0 }
         region.revenue += order.total
         region.orders++
@@ -145,18 +172,28 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         }
       }
 
+      const earlier = previousSeries?.points ?? []
       return {
         period,
         from,
         to,
         granularity,
+        previousFrom: hasPrevious ? previousFrom : null,
+        previousTo: hasPrevious ? previousTo : null,
         kpis: {
           revenue: kpi('revenue'),
           orders: kpi('orders'),
           avgOrderValue: kpi('avgOrderValue'),
           cancellationRate: kpi('cancellationRate'),
         },
-        revenueSeries: [...series.values()].map((p) => ({ ...p, revenue: money(p.revenue) })),
+        revenueSeries: series.points.map((p, i) => ({
+          ...p,
+          revenue: money(p.revenue),
+          previous: earlier[i] ? money(earlier[i].revenue) : null,
+          previousDate: earlier[i]?.date ?? null,
+        })),
+        statusMix: [...statuses].map(([status, orders]) => ({ status, orders })),
+        channelMix: [...channels.values()].map((c) => ({ ...c, revenue: money(c.revenue) })),
         revenueByRegion: [...regions.values()]
           .map((r) => ({ ...r, revenue: money(r.revenue) }))
           .sort((a, b) => b.revenue - a.revenue),
