@@ -1,7 +1,9 @@
 import type { CustomerQuery, OrderQuery } from '../api/query'
-import { CHANNELS, ORDER_STATUSES } from '../api/types'
+import { CHANNELS, EVENTS, ORDER_STATUSES } from '../api/types'
 import type {
   CustomerDetail,
+  DayActivity,
+  EventKey,
   CustomerRow,
   Granularity,
   Kpi,
@@ -70,6 +72,9 @@ function kpis(orders: Order[]) {
 }
 
 /** Time buckets from `start` to `end`: days, 7-day weeks counted from `start`, or calendar months. */
+/** Calendar moments the generator models: holiday season (Nov–Dec, +35–45%) and the January slowdown. */
+const EVENT_MONTH: Record<EventKey, string> = { holidays: '11', newYear: '01' }
+
 function buckets(start: string, end: string, granularity: Granularity) {
   const keyOf = (date: string) =>
     granularity === 'day'
@@ -102,6 +107,17 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
   })
   const customerById = new Map(customerRows.map((c) => [c.id, c]))
   const between = (from: string, to: string) => orders.filter((o) => o.date >= from && o.date <= to)
+
+  const dailyFrom = addDays(DATA_END, -364)
+  const dailyByDate = new Map<string, DayActivity>()
+  for (let date = dailyFrom; date <= DATA_END; date = addDays(date, 1))
+    dailyByDate.set(date, { date, orders: 0, revenue: 0 })
+  for (const order of between(dailyFrom, DATA_END)) {
+    const day = dailyByDate.get(order.date)!
+    day.orders++
+    if (order.status !== 'cancelled') day.revenue += order.total
+  }
+  const daily = [...dailyByDate.values()].map((d) => ({ ...d, revenue: money(d.revenue) }))
 
   function filterOrders(query: OrderQuery): Order[] {
     const needle = query.q.toLowerCase()
@@ -201,6 +217,16 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
           .sort((a, b) => b.revenue - a.revenue)
           .slice(0, 5)
           .map((p) => ({ ...p, revenue: money(p.revenue) })),
+        events: EVENTS.flatMap((key) =>
+          Array.from(
+            { length: Number(to.slice(0, 4)) - Number(from.slice(0, 4)) + 1 },
+            (_, i) => Number(from.slice(0, 4)) + i,
+          )
+            .map((year) => `${year}-${EVENT_MONTH[key]}-01`)
+            .filter((date) => date >= from && date <= to)
+            .map((date) => ({ key, date, bucket: series.at(date).date })),
+        ).sort((a, b) => a.date.localeCompare(b.date)),
+        daily,
       }
     },
 

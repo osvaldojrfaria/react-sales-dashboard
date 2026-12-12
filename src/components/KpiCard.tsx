@@ -1,3 +1,4 @@
+import { AnimatedNumber } from './AnimatedNumber'
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 import type { Kpi } from '../api/types'
 import { useI18n } from '../i18n/context'
@@ -21,7 +22,9 @@ export function KpiCard({ label, kpi, format, trend, higherIsBetter = true }: Pr
   return (
     <article className="card kpi">
       <h3 className="kpi-label">{label}</h3>
-      <p className="kpi-value">{format(kpi.current)}</p>
+      <p className="kpi-value">
+        <AnimatedNumber value={kpi.current} format={format} />
+      </p>
       <p className="kpi-foot">
         {change === null ? (
           <span className="chip neutral">{t('kpi.noPrevious')}</span>

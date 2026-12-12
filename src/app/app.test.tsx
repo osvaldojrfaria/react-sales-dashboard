@@ -53,6 +53,18 @@ describe('overview', () => {
     expect(router.state.location.search).toBe(`?region=${top.region}&from=${s.from}&to=${s.to}`)
   })
 
+  it('maps revenue by region and shows orders per day', async () => {
+    renderApp('/?period=12m')
+    const { daily } = db.summary('12m')
+    const busiest = daily.reduce((best, d) => (d.orders > best.orders ? d : best))
+    expect(await screen.findByRole('heading', { name: 'Orders per day' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: new RegExp(`Busiest day: .*, ${busiest.orders} orders`) }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Weekday average')).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelectorAll('.map-region')).toHaveLength(5))
+  })
+
   it('shows totals without a comparison when there is no earlier period', async () => {
     renderApp('/?period=24m')
     expect(
@@ -235,6 +247,39 @@ describe('app shell', () => {
     expect(await screen.findByRole('link', { name: 'Visão geral' })).toBeInTheDocument()
     expect(document.documentElement.lang).toBe('pt-BR')
     expect(localStorage.getItem('locale')).toBe('pt')
+  })
+
+  it('opens the command palette with Ctrl+K and jumps to a customer', async () => {
+    const { user, router } = renderApp('/orders')
+    const customer = dataset.customers[0]
+    await screen.findByRole('table')
+    const opener = screen.getByRole('searchbox')
+    opener.focus()
+    await user.keyboard('{Control>}k{/Control}')
+    const input = await screen.findByRole('combobox', { name: /Search pages/ })
+    expect(input).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: /^Search/ }))
+    await user.type(screen.getByRole('combobox', { name: /Search pages/ }), customer.name)
+    await user.click(await screen.findByRole('option', { name: new RegExp(`^${customer.name}`) }))
+    expect(router.state.location.pathname).toBe(`/customers/${customer.id}`)
+  })
+
+  it('runs palette actions from the keyboard', async () => {
+    const { user } = renderApp('/')
+    await screen.findByRole('heading', { level: 1 })
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(await screen.findByRole('combobox', { name: /Search pages/ }), 'dark')
+    expect(screen.getByRole('option', { name: 'Switch to dark theme' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
   it('shows a not found page', async () => {

@@ -1,10 +1,16 @@
+import { lazy, Suspense } from 'react'
 import { parsePeriod } from '../../api/query'
 import { useSummary } from '../../api/queries'
 import { PERIODS, type Summary } from '../../api/types'
+import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { KpiCard } from '../../components/KpiCard'
 import { ErrorState } from '../../components/States'
 import { useI18n, type I18n } from '../../i18n/context'
 import { useUrlParams } from '../../lib/useUrlParams'
+
+// The world map (shapes + projection) is the heaviest part of the page: load it on its own.
+const RegionMap = lazy(() => import('./RegionMap'))
+import { CalendarHeatmap } from './CalendarHeatmap'
 import { RegionBars, RevenueChart, StatusAndChannels, TopProducts } from './charts'
 
 /** The page title states the finding, like a newspaper headline. */
@@ -66,7 +72,9 @@ export default function OverviewPage() {
             {revenue && (
               <div className="hero-figure">
                 <h2 className="kpi-label">{t('kpi.revenue')}</h2>
-                <p className="hero-value">{fmt.compactCurrency(revenue.current)}</p>
+                <p className="hero-value">
+                  <AnimatedNumber value={revenue.current} format={fmt.compactCurrency} />
+                </p>
                 <p className="hero-note">
                   {fmt.currency(revenue.current)}
                   <br />
@@ -118,17 +126,39 @@ export default function OverviewPage() {
             />
           </section>
 
-          <div className="grid-3">
-            <section className="card" aria-labelledby="regions-title">
+          <div className="bento">
+            <section className="card bento-map" aria-labelledby="regions-title">
               <div className="card-head">
-                <h2 id="regions-title">{t('chart.regions')}</h2>
+                <div>
+                  <h2 id="regions-title">{t('chart.regions')}</h2>
+                  <p className="chart-hint">{t('map.hint')}</p>
+                </div>
               </div>
-              <RegionBars summary={data} />
+              <div className="map-layout">
+                <Suspense fallback={<div className="skeleton map-skeleton" />}>
+                  <RegionMap summary={data} />
+                </Suspense>
+                <RegionBars summary={data} />
+              </div>
             </section>
-            <section className="card" aria-label={t('chart.status')}>
+            <section className="card bento-mix" aria-label={t('chart.status')}>
               <StatusAndChannels summary={data} />
             </section>
-            <section className="card" aria-labelledby="products-title">
+            <section className="card bento-heat" aria-labelledby="heat-title">
+              <div className="card-head">
+                <div>
+                  <h2 id="heat-title">{t('heat.title')}</h2>
+                  <p className="chart-hint">
+                    {t('heat.range', {
+                      from: fmt.date(data.daily[0].date),
+                      to: fmt.date(data.daily[data.daily.length - 1].date),
+                    })}
+                  </p>
+                </div>
+              </div>
+              <CalendarHeatmap days={data.daily} />
+            </section>
+            <section className="card bento-products" aria-labelledby="products-title">
               <div className="card-head">
                 <h2 id="products-title">{t('chart.topProducts')}</h2>
               </div>

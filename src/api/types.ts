@@ -89,6 +89,22 @@ export interface SeriesPoint {
   previousDate: string | null
 }
 
+export const EVENTS = ['holidays', 'newYear'] as const
+export type EventKey = (typeof EVENTS)[number]
+
+/** A known moment in the calendar, placed on the bucket of the series that contains it. */
+export interface SeriesEvent {
+  key: EventKey
+  date: string
+  bucket: string
+}
+
+export interface DayActivity {
+  date: string
+  orders: number
+  revenue: number
+}
+
 export interface Summary {
   period: Period
   from: string
@@ -107,4 +123,7 @@ export interface Summary {
   channelMix: { channel: Channel; orders: number; revenue: number }[]
   revenueByRegion: { region: Region; revenue: number; orders: number }[]
   topProducts: { productId: string; name: string; category: Category; revenue: number; units: number }[]
+  events: SeriesEvent[]
+  /** Every day of the last 12 months of data, for the calendar heatmap. */
+  daily: DayActivity[]
 }

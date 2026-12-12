@@ -108,6 +108,28 @@ describe('summary', () => {
 })
 
 describe('customers', () => {
+  it('marks calendar events on the bucket that contains them', () => {
+    const year = db.summary('12m')
+    expect(year.events.map((e) => [e.key, e.bucket])).toEqual([
+      ['newYear', '2026-01-01'],
+      ['holidays', '2026-11-01'],
+    ])
+    const weeks = db.summary('13w')
+    const week = weeks.revenueSeries.find((p) => p.date <= '2026-11-01' && p.end >= '2026-11-01')!
+    expect(weeks.events).toEqual([{ key: 'holidays', date: '2026-11-01', bucket: week.date }])
+    expect(db.summary('24m').events).toHaveLength(4)
+  })
+
+  it('counts orders for every day of the last 12 months', () => {
+    const { daily } = db.summary('30d')
+    expect(daily).toHaveLength(365)
+    expect(daily[0].date).toBe('2025-12-01')
+    expect(daily.at(-1)!.date).toBe('2026-11-30')
+    expect(daily.reduce((n, d) => n + d.orders, 0)).toBe(
+      data.orders.filter((o) => o.date >= '2025-12-01').length,
+    )
+  })
+
   it('aggregates orders per customer', () => {
     const top = db.listCustomers(parseCustomerQuery(new URLSearchParams())).items[0]
     const detail = db.getCustomer(top.id)!

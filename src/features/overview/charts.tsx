@@ -6,6 +6,7 @@ import {
   ComposedChart,
   Line,
   ReferenceDot,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -15,14 +16,36 @@ import {
 import { CHANNELS, type Summary } from '../../api/types'
 import { CATEGORY_ICON, STATUS_ICON } from '../../components/icons'
 import { useI18n } from '../../i18n/context'
+import { usePrefersReducedMotion } from '../../lib/motion'
 
 const AXIS = { fill: 'var(--ink-2)', fontSize: 12 }
 const ordersLink = (params: Record<string, string>) => `/orders?${new URLSearchParams(params)}`
 
+/** Pill at the foot of an event line; flips to the left of the line near the right edge. */
+function eventLabel(text: string, alignEnd: boolean) {
+  return function EventLabel({ viewBox }: { viewBox?: { x: number; y: number; height: number } }) {
+    if (!viewBox) return null
+    const width = text.length * 6.5 + 22
+    const x = alignEnd ? viewBox.x - width - 6 : viewBox.x + 6
+    const y = viewBox.y + viewBox.height - 30
+    return (
+      <g className="event-label">
+        <rect x={x} y={y} width={width} height={22} rx={11} />
+        <text x={x + width / 2} y={y + 15} textAnchor="middle">
+          {text}
+        </text>
+      </g>
+    )
+  }
+}
+
 export function RevenueChart({ summary }: { summary: Summary }) {
   const { t, fmt } = useI18n()
   const navigate = useNavigate()
+  const reduced = usePrefersReducedMotion()
+  const motion = { isAnimationActive: !reduced, animationDuration: 900, animationEasing: 'ease-out' as const }
   const data = summary.revenueSeries
+  const eventAt = new Map(summary.events.map((e) => [e.bucket, e]))
   const tick = summary.granularity === 'month' ? fmt.month : fmt.day
   const peak = data.reduce((best, point) => (point.revenue > best.revenue ? point : best), data[0])
   const hasPrevious = summary.previousFrom !== null
@@ -40,8 +63,10 @@ export function RevenueChart({ summary }: { summary: Summary }) {
     const point = payload?.[0]?.payload as Summary['revenueSeries'][number] | undefined
     if (!active || !point) return null
     const change = point.previous ? (point.revenue - point.previous) / point.previous : null
+    const event = eventAt.get(point.date)
     return (
       <div className="tooltip">
+        {event && <p className="tooltip-event">{t(`event.${event.key}`)}</p>}
         <p className="tooltip-title">
           {point.date === point.end
             ? fmt.date(point.date)
@@ -131,7 +156,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
                 dot={false}
                 activeDot={false}
                 type="monotone"
-                isAnimationActive={false}
+                {...motion}
               />
             )}
             <Area
@@ -141,8 +166,20 @@ export function RevenueChart({ summary }: { summary: Summary }) {
               strokeWidth={2.5}
               fill="url(#revenue-fill)"
               activeDot={{ r: 6, fill: 'var(--series-1)', stroke: 'var(--surface-ring)', strokeWidth: 2 }}
-              isAnimationActive={false}
+              {...motion}
             />
+            {summary.events.map((e) => (
+              <ReferenceLine
+                key={e.date}
+                x={e.bucket}
+                stroke="var(--event)"
+                strokeDasharray="2 4"
+                label={eventLabel(
+                  t(`event.${e.key}`),
+                  data.findIndex((p) => p.date === e.bucket) > data.length * 0.7,
+                )}
+              />
+            ))}
             <ReferenceDot
               x={peak.date}
               y={peak.revenue}

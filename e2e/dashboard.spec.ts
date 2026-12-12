@@ -102,3 +102,19 @@ test('keyboard: skip link and focus trap in the detail panel', async ({ page, is
     await page.evaluate(() => document.activeElement?.textContent ?? ''),
   )
 })
+
+test('command palette: find an order by number', async ({ page, a11y }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const input = page.getByRole('combobox', { name: /Search pages/ })
+  await expect(input).toBeFocused()
+  await input.fill('SO-10042')
+  await expect(page.getByRole('option', { name: /SO-10042/ })).toBeVisible()
+  await a11y(page)
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { name: /SO-10042/ })).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/orders\/SO-10042/)
+  await expect(page.getByRole('dialog')).toContainText('SO-10042')
+})

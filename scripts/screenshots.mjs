@@ -51,7 +51,7 @@ try {
       await page.getByRole('table').getByRole('link').first().click()
       await page.getByRole('dialog').locator('tbody tr').first().waitFor()
     }
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(1600)
     await page.screenshot({ path: `docs/screenshots/${shot.file}.png` })
     await context.close()
   }

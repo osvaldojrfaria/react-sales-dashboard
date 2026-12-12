@@ -19,6 +19,7 @@ export function createI18n(locale: Locale) {
     maximumFractionDigits: 1,
   })
   const number = new Intl.NumberFormat(tag)
+  const decimal = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 })
   const percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 })
   const signedPercent = new Intl.NumberFormat(tag, {
     style: 'percent',
@@ -42,6 +43,7 @@ export function createI18n(locale: Locale) {
       currency: (n: number) => currency.format(n),
       compactCurrency: (n: number) => compact.format(n),
       number: (n: number) => number.format(n),
+      decimal: (n: number) => decimal.format(n),
       percent: (n: number) => percent.format(n),
       change: (n: number) => signedPercent.format(n),
       date: (iso: string) => date.format(toDate(iso)),

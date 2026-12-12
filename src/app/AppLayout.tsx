@@ -1,11 +1,21 @@
-import { Database, LayoutDashboard, Moon, ShoppingBag, Sun, Users, type LucideIcon } from 'lucide-react'
-import { Suspense } from 'react'
+import {
+  Database,
+  LayoutDashboard,
+  Moon,
+  Search,
+  ShoppingBag,
+  Sun,
+  Users,
+  type LucideIcon,
+} from 'lucide-react'
+import { Suspense, useEffect, useState } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { Loading } from '../components/States'
 import { LOCALES, useI18n, type Locale } from '../i18n/context'
 import type { MessageKey } from '../i18n/messages'
 import { DATA_END } from '../api/meta'
 import { useTheme } from '../theme/context'
+import { CommandPalette } from './CommandPalette'
 
 const NAV: readonly { to: string; label: MessageKey; icon: LucideIcon }[] = [
   { to: '/', label: 'nav.overview', icon: LayoutDashboard },
@@ -34,6 +44,18 @@ function Brand() {
 export default function AppLayout() {
   const { t, fmt, locale, setLocale } = useI18n()
   const { theme, toggleTheme } = useTheme()
+  const [paletteOpen, setPaletteOpen] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPaletteOpen((open) => !open)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   return (
     <div className="shell">
@@ -62,6 +84,11 @@ export default function AppLayout() {
             {t('app.demoData', { date: fmt.date(DATA_END) })}
           </span>
           <div className="toolbar">
+            <button type="button" className="search-button" onClick={() => setPaletteOpen(true)}>
+              <Search size={16} aria-hidden />
+              <span className="search-label">{t('palette.open')}</span>
+              <kbd aria-hidden="true">Ctrl K</kbd>
+            </button>
             <label className="visually-hidden" htmlFor="locale">
               {t('lang.label')}
             </label>
@@ -84,6 +111,7 @@ export default function AppLayout() {
           </Suspense>
         </main>
       </div>
+      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
     </div>
   )
 }
