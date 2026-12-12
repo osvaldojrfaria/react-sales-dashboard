@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Refuses the push unless scripts/verify.sh passed on the exact commit being pushed.
+verified=$(cat "$(git rev-parse --git-dir)/verified" 2>/dev/null)
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  [ "$local_sha" = 0000000000000000000000000000000000000000 ] && continue
+  if [ "$local_sha" != "$verified" ]; then
+    echo "pre-push: run scripts/verify.sh on $(git rev-parse --short "$local_sha") first (commit everything, then verify)."
+    exit 1
+  fi
+done
+exit 0

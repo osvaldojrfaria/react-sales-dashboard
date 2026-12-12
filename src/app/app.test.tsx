@@ -1,0 +1,202 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import { http, HttpResponse } from 'msw'
+import { describe, expect, it, vi } from 'vitest'
+import { renderApp } from '../test/render'
+import { dataset, db, server } from '../test/server'
+
+const failWith = (status: number) => http.get('*/api/*', () => new HttpResponse(null, { status }))
+
+describe('overview', () => {
+  it('shows the KPIs for the period in the URL', async () => {
+    const { user, search } = renderApp('/?period=30d')
+    const kpis = db.summary('30d').kpis
+    const revenue = await screen.findByRole('heading', { name: 'Revenue', level: 3 })
+    expect(revenue.parentElement).toHaveTextContent(
+      new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(kpis.revenue.current),
+    )
+    expect(screen.getByRole('button', { name: 'Last 30 days' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Last 24 months' }))
+    expect(search().get('period')).toBe('24m')
+    expect(await screen.findAllByText('No earlier period in the data')).toHaveLength(4)
+  })
+
+  it('renders charts with a text summary and a table view', async () => {
+    renderApp('/')
+    expect(await screen.findByRole('img', { name: /Line chart: revenue/ })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /Bar chart: revenue by region/ })).toBeInTheDocument()
+    expect(screen.getAllByText('Show data as a table')).toHaveLength(2)
+    expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(5)
+  })
+
+  it('shows an error with a retry that works', async () => {
+    server.use(failWith(500))
+    const { user } = renderApp('/')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the data.')
+    server.resetHandlers()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('heading', { name: 'Revenue', level: 3 })).toBeInTheDocument()
+  })
+})
+
+describe('orders', () => {
+  const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+
+  it('filters on the server and keeps filters in the URL', async () => {
+    const { user, search } = renderApp('/orders?page=3')
+    await screen.findByRole('table')
+    await user.selectOptions(screen.getByLabelText('Status'), 'cancelled')
+    await waitFor(() => expect(rows().every((r) => r.textContent?.includes('Cancelled'))).toBe(true))
+    expect(search().get('status')).toBe('cancelled')
+    expect(search().get('page')).toBeNull()
+    const total = db.listOrders({
+      page: 1,
+      size: 25,
+      sort: 'date',
+      dir: 'desc',
+      q: '',
+      status: 'cancelled',
+    }).total
+    expect(screen.getByText(`${total} orders`)).toBeInTheDocument()
+  })
+
+  it('searches after the user stops typing', async () => {
+    const { user, search } = renderApp('/orders')
+    await screen.findByRole('table')
+    await user.type(screen.getByRole('searchbox'), 'SO-10002')
+    await waitFor(() => expect(search().get('q')).toBe('SO-10002'))
+    await waitFor(() => expect(rows()).toHaveLength(1))
+  })
+
+  it('sorts by a column header', async () => {
+    const { user, search } = renderApp('/orders')
+    await screen.findByRole('table')
+    const header = screen.getByRole('columnheader', { name: /Total/ })
+    await user.click(within(header).getByRole('button'))
+    await waitFor(() => expect(header).toHaveAttribute('aria-sort', 'descending'))
+    expect(search().get('sort')).toBe('total')
+    await user.click(within(header).getByRole('button'))
+    await waitFor(() => expect(search().get('dir')).toBe('asc'))
+  })
+
+  it('pages through results', async () => {
+    const { user, search } = renderApp('/orders?size=10')
+    await screen.findByRole('table')
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Next page' }))
+    await waitFor(() => expect(search().get('page')).toBe('2'))
+    expect(await screen.findByText(/Page 2 of/)).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Rows per page'), '50')
+    await waitFor(() => expect(rows()).toHaveLength(50))
+  })
+
+  it('shows an empty state, then clears the filters', async () => {
+    const { user, search } = renderApp('/orders?q=nobody-here&size=50')
+    expect(await screen.findByText('Nothing matches these filters.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }))
+    await screen.findByRole('table')
+    expect(search().toString()).toBe('size=50')
+    expect(screen.getByRole('searchbox')).toHaveValue('')
+  })
+
+  it('opens the order detail and closes it with Escape, keeping the filters', async () => {
+    const order = dataset.orders.find((o) => o.status === 'delivered')!
+    const { user, router } = renderApp(`/orders?q=${order.id}`)
+    await user.click(await screen.findByRole('link', { name: order.id }))
+    const dialog = await screen.findByRole('dialog', { name: `Order ${order.id}` })
+    expect(await within(dialog).findByText(order.items[0].productName)).toBeInTheDocument()
+    expect(within(dialog).getByRole('link', { name: order.customerName })).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(router.state.location.pathname).toBe('/orders')
+    expect(router.state.location.search).toBe(`?q=${order.id}`)
+  })
+
+  it('tells when an order does not exist', async () => {
+    renderApp('/orders/SO-1')
+    expect(await screen.findByText('This order does not exist.')).toBeInTheDocument()
+  })
+
+  it('exports the filtered rows as CSV', async () => {
+    const createObjectURL = vi.fn((_blob: Blob) => 'blob:orders')
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { user } = renderApp('/orders?status=cancelled')
+    await screen.findByRole('table')
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+    await waitFor(() => expect(click).toHaveBeenCalled())
+    const csv = await createObjectURL.mock.calls[0][0].text()
+    expect(csv.startsWith('id,date,customer')).toBe(true)
+    expect(
+      csv
+        .split('\r\n')
+        .slice(1, -1)
+        .every((line) => line.includes(',cancelled,')),
+    ).toBe(true)
+    click.mockRestore()
+  })
+
+  it('shows an error when the export fails', async () => {
+    const { user } = renderApp('/orders')
+    await screen.findByRole('table')
+    server.use(failWith(503))
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('The export failed.')
+  })
+})
+
+describe('customers', () => {
+  it('lists customers by total spent and opens one with its history', async () => {
+    const { user } = renderApp('/customers')
+    const table = await screen.findByRole('table')
+    const first = within(table).getAllByRole('link')[0]
+    const name = first.textContent ?? ''
+    await user.click(first)
+    expect(await screen.findByRole('heading', { name, level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Order history' })).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'All customers' }))
+    expect(await screen.findByRole('heading', { name: 'Customers', level: 1 })).toBeInTheDocument()
+  })
+
+  it('filters by region and search', async () => {
+    const customer = dataset.customers[3]
+    const { user, search } = renderApp('/customers')
+    await screen.findByRole('table')
+    await user.selectOptions(screen.getByLabelText('Region'), customer.region)
+    await user.type(screen.getByRole('searchbox'), customer.email)
+    await waitFor(() => expect(search().get('q')).toBe(customer.email))
+    await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2))
+  })
+
+  it('handles an unknown customer', async () => {
+    renderApp('/customers/C-9999')
+    expect(await screen.findByText('This customer does not exist.')).toBeInTheDocument()
+  })
+
+  it('retries a customer that failed to load', async () => {
+    server.use(failWith(500))
+    renderApp('/customers/C-0001')
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+})
+
+describe('app shell', () => {
+  it('switches theme and language, and remembers both', async () => {
+    const { user } = renderApp('/')
+    await user.click(screen.getByRole('button', { name: 'Switch to dark theme' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(localStorage.getItem('theme')).toBe('dark')
+
+    await user.selectOptions(screen.getByLabelText('Language'), 'pt')
+    expect(await screen.findByRole('link', { name: 'Visão geral' })).toBeInTheDocument()
+    expect(document.documentElement.lang).toBe('pt-BR')
+    expect(localStorage.getItem('locale')).toBe('pt')
+  })
+
+  it('shows a not found page', async () => {
+    renderApp('/nowhere', { locale: 'pt' })
+    expect(await screen.findByRole('heading', { name: 'Página não encontrada' })).toBeInTheDocument()
+  })
+})

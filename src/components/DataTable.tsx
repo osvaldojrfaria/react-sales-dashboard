@@ -1,0 +1,92 @@
+import { flexRender, useTable, type RowData, type SortingState } from '@tanstack/react-table'
+import { features, type Columns } from './table'
+
+interface Props<T extends RowData> {
+  caption: string
+  columns: Columns<T>
+  data: T[]
+  getRowId: (row: T) => string
+  /** Sorting is done by the server: the table only shows and changes it. */
+  sort?: { id: string; desc: boolean }
+  onSort?: (id: string, desc: boolean) => void
+  busy?: boolean
+}
+
+export function DataTable<T extends RowData>({
+  caption,
+  columns,
+  data,
+  getRowId,
+  sort,
+  onSort,
+  busy,
+}: Props<T>) {
+  const sorting: SortingState = sort ? [sort] : []
+  const table = useTable({
+    features,
+    columns,
+    data,
+    getRowId,
+    state: { sorting },
+    manualSorting: true,
+    enableSorting: Boolean(onSort),
+    enableSortingRemoval: false,
+    onSortingChange: (updater) => {
+      const next = typeof updater === 'function' ? updater(sorting) : updater
+      if (next[0]) onSort?.(next[0].id, next[0].desc)
+    },
+  })
+
+  return (
+    <div className="table-wrap" role="region" aria-label={caption} tabIndex={0}>
+      <table aria-busy={busy || undefined}>
+        <caption className="visually-hidden">{caption}</caption>
+        <thead>
+          {table.getHeaderGroups().map((group) => (
+            <tr key={group.id}>
+              {group.headers.map((header) => {
+                const sorted = header.column.getIsSorted()
+                const numeric = header.column.columnDef.meta?.numeric
+                const label = flexRender(header.column.columnDef.header, header.getContext())
+                return (
+                  <th
+                    key={header.id}
+                    scope="col"
+                    className={numeric ? 'num' : undefined}
+                    aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
+                  >
+                    {header.column.getCanSort() ? (
+                      <button
+                        type="button"
+                        className="sort-button"
+                        onClick={header.column.getToggleSortingHandler()}
+                      >
+                        {label}
+                        <span className="sort-icon" aria-hidden="true">
+                          {sorted === 'asc' ? '▲' : sorted === 'desc' ? '▼' : '↕'}
+                        </span>
+                      </button>
+                    ) : (
+                      label
+                    )}
+                  </th>
+                )
+              })}
+            </tr>
+          ))}
+        </thead>
+        <tbody>
+          {table.getRowModel().rows.map((row) => (
+            <tr key={row.id}>
+              {row.getAllCells().map((cell) => (
+                <td key={cell.id} className={cell.column.columnDef.meta?.numeric ? 'num' : undefined}>
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
