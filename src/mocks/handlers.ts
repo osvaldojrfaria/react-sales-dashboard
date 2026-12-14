@@ -1,5 +1,5 @@
 import { delay, http, HttpResponse } from 'msw'
-import { parseCustomerQuery, parseOrderQuery, parsePeriod } from '../api/query'
+import { parseCustomerQuery, parseOrderQuery, parseOverviewQuery } from '../api/query'
 import type { Db } from './db'
 
 export interface Latency {
@@ -19,7 +19,7 @@ export function createHandlers(db: Db, latency: Latency = { min: 0, max: 0 }) {
   return [
     http.get('/api/summary', async ({ request }) => {
       await wait()
-      return HttpResponse.json(db.summary(parsePeriod(params(request))))
+      return HttpResponse.json(db.summary(parseOverviewQuery(params(request))))
     }),
     http.get('/api/orders', async ({ request }) => {
       await wait()

@@ -1,9 +1,12 @@
 import { isIsoDate } from '../lib/dates'
 import {
+  CHANNELS,
   ORDER_STATUSES,
   PERIODS,
   REGIONS,
+  type Channel,
   type OrderStatus,
+  type OverviewFilters,
   type Period,
   type Region,
   type SortDir,
@@ -32,6 +35,7 @@ interface ListQuery<TSort extends string> {
 
 export interface OrderQuery extends ListQuery<OrderSortKey> {
   status?: OrderStatus
+  channel?: Channel
   from?: string
   to?: string
 }
@@ -74,6 +78,7 @@ export function parseOrderQuery(params: URLSearchParams): OrderQuery {
   return {
     ...listQuery(params, ORDER_SORT_KEYS, 'date', 'desc'),
     status: oneOf(ORDER_STATUSES, params.get('status')),
+    channel: oneOf(CHANNELS, params.get('channel')),
     from: date(params.get('from')),
     to: date(params.get('to')),
   }
@@ -85,6 +90,18 @@ export function parseCustomerQuery(params: URLSearchParams): CustomerQuery {
 
 export function parsePeriod(params: URLSearchParams): Period {
   return oneOf(PERIODS, params.get('period')) ?? DEFAULT_PERIOD
+}
+
+export interface OverviewQuery extends OverviewFilters {
+  period: Period
+}
+
+export function parseOverviewQuery(params: URLSearchParams): OverviewQuery {
+  return {
+    period: parsePeriod(params),
+    region: oneOf(REGIONS, params.get('region')),
+    channel: oneOf(CHANNELS, params.get('channel')),
+  }
 }
 
 export function toParams(query: object): URLSearchParams {

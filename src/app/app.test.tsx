@@ -16,7 +16,7 @@ const failWith = (status: number) => http.get('*/api/*', () => new HttpResponse(
 describe('overview', () => {
   it('shows the KPIs for the period in the URL', async () => {
     const { user, search } = renderApp('/?period=30d')
-    const kpis = db.summary('30d').kpis
+    const kpis = db.summary({ period: '30d' }).kpis
     const revenue = await screen.findByRole('heading', { name: 'Revenue', level: 2 })
     expect(revenue.parentElement).toHaveTextContent(
       new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(kpis.revenue.current),
@@ -29,9 +29,9 @@ describe('overview', () => {
     expect(document.querySelector('.hero-note')).toHaveTextContent('No earlier period in the data')
   })
 
-  it('states the finding as the headline and links charts to orders', async () => {
-    const { user, router } = renderApp('/?period=12m')
-    const s = db.summary('12m')
+  it('states the finding as the headline and cross-filters the page', async () => {
+    const { user, router, search } = renderApp('/?period=12m')
+    const s = db.summary({ period: '12m' })
     const change = (s.kpis.revenue.current - s.kpis.revenue.previous!) / s.kpis.revenue.previous!
     const pct = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 }).format(
       Math.abs(change),
@@ -47,15 +47,69 @@ describe('overview', () => {
     expect(screen.getByRole('heading', { name: 'Orders by status' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Sales channels' })).toBeInTheDocument()
 
+    // Clicking a region filters every figure on the page; the URL keeps the filter.
     const top = s.revenueByRegion[0]
-    await user.click(screen.getByRole('link', { name: new RegExp(`^${regionName[top.region]}`) }))
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${regionName[top.region]}`) }))
+    expect(search().get('region')).toBe(top.region)
+    const filtered = db.summary({ period: '12m', region: top.region })
+    const orders = new Intl.NumberFormat('en-US').format(filtered.kpis.orders.current)
+    expect(await screen.findByRole('link', { name: `View ${orders} orders` })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: new RegExp(`^${regionName[top.region]}`) })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(screen.getByLabelText('Region')).toHaveValue(top.region)
+
+    // Channels filter too, and the drill-down keeps both filters.
+    await user.click(screen.getByRole('button', { name: /^Mobile app/ }))
+    expect(search().get('channel')).toBe('mobile')
+    const both = db.summary({ period: '12m', region: top.region, channel: 'mobile' }).kpis.orders.current
+    await user.click(await screen.findByRole('link', { name: `View ${both} orders` }))
     expect(router.state.location.pathname).toBe('/orders')
-    expect(router.state.location.search).toBe(`?region=${top.region}&from=${s.from}&to=${s.to}`)
+    expect(router.state.location.search).toBe(
+      `?from=${s.from}&to=${s.to}&region=${top.region}&channel=mobile`,
+    )
+    expect(await screen.findByLabelText('Channel')).toHaveValue('mobile')
+  })
+
+  it('clears the filters', async () => {
+    const { user, search } = renderApp('/?period=12m&region=eu&channel=web')
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }))
+    expect(search().get('region')).toBeNull()
+    expect(search().get('channel')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
+  })
+
+  it('explains the change with a revenue bridge and highlights', async () => {
+    const { user } = renderApp('/?period=12m')
+    const s = db.summary({ period: '12m' })
+    const compact = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      notation: 'compact',
+      maximumFractionDigits: 1,
+      signDisplay: 'exceptZero',
+    })
+    expect(await screen.findByRole('heading', { name: 'What changed' })).toBeInTheDocument()
+    const bridge = screen.getByRole('list', { name: 'Revenue bridge' })
+    // Previous period, one bar per region that moved, this period.
+    expect(within(bridge).getAllByRole('listitem')).toHaveLength(2 + s.drivers!.region.length)
+    await user.click(screen.getByRole('button', { name: 'Volume × price' }))
+    expect(within(bridge).getAllByRole('listitem')).toHaveLength(4)
+    expect(bridge).toHaveTextContent(compact.format(s.drivers!.volume))
+    expect(bridge).toHaveTextContent(compact.format(s.drivers!.price))
+    expect(screen.getByText(/^Forecast for the next 3 months: about/)).toBeInTheDocument()
+  })
+
+  it('skips the forecast when there are too few orders', async () => {
+    renderApp('/?period=30d&channel=mobile')
+    expect(await screen.findByText(/^Too few orders per day for a reliable forecast/)).toBeInTheDocument()
+    expect(screen.queryByText('Forecast, 80% range')).not.toBeInTheDocument()
   })
 
   it('maps revenue by region and shows orders per day', async () => {
     renderApp('/?period=12m')
-    const { daily } = db.summary('12m')
+    const { daily } = db.summary({ period: '12m' })
     const busiest = daily.reduce((best, d) => (d.orders > best.orders ? d : best))
     expect(await screen.findByRole('heading', { name: 'Orders per day' })).toBeInTheDocument()
     expect(

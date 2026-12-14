@@ -1,17 +1,41 @@
-import { lazy, Suspense } from 'react'
-import { parsePeriod } from '../../api/query'
+import { ArrowRight, SlidersHorizontal, X } from 'lucide-react'
+import { lazy, Suspense, useId } from 'react'
+import { Link } from 'react-router'
 import { useSummary } from '../../api/queries'
-import { PERIODS, type Summary } from '../../api/types'
+import { CHANNELS, PERIODS, REGIONS, type Summary } from '../../api/types'
 import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { KpiCard } from '../../components/KpiCard'
 import { ErrorState } from '../../components/States'
 import { useI18n, type I18n } from '../../i18n/context'
-import { useUrlParams } from '../../lib/useUrlParams'
 
 // The world map (shapes + projection) is the heaviest part of the page: load it on its own.
 const RegionMap = lazy(() => import('./RegionMap'))
 import { CalendarHeatmap } from './CalendarHeatmap'
 import { RegionBars, RevenueChart, StatusAndChannels, TopProducts } from './charts'
+import { Drivers } from './Drivers'
+import { ordersLink, useOverviewQuery } from './filters'
+
+/** A compact select that reads as a pill: "Region  All ▾". */
+function FilterPill(props: {
+  label: string
+  value: string
+  options: readonly (readonly [string, string])[]
+  onChange: (value: string) => void
+}) {
+  const id = useId()
+  return (
+    <span className={`filter-pill${props.value ? ' is-active' : ''}`}>
+      <label htmlFor={id}>{props.label}</label>
+      <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+        {props.options.map(([value, label]) => (
+          <option key={value} value={value}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </span>
+  )
+}
 
 /** The page title states the finding, like a newspaper headline. */
 function headline({ t, fmt }: I18n, s: Summary) {
@@ -34,9 +58,10 @@ function headline({ t, fmt }: I18n, s: Summary) {
 export default function OverviewPage() {
   const i18n = useI18n()
   const { t, fmt } = i18n
-  const { params, update } = useUrlParams()
-  const period = parsePeriod(params)
-  const { data, isPending, isError, isPlaceholderData, refetch } = useSummary(period)
+  const { query, update } = useOverviewQuery()
+  const { period } = query
+  const filtered = Boolean(query.region || query.channel)
+  const { data, isPending, isError, isPlaceholderData, refetch } = useSummary(query)
   const head = data && headline(i18n, data)
   const series = data?.revenueSeries ?? []
 
@@ -50,11 +75,51 @@ export default function OverviewPage() {
           <div>
             <p className="kicker">
               {data ? `${fmt.day(data.from)} – ${fmt.date(data.to)}` : t('nav.overview')}
+              {data?.filters.region && (
+                <span className="kicker-tag">{t(`region.${data.filters.region}`)}</span>
+              )}
+              {data?.filters.channel && (
+                <span className="kicker-tag">{t(`channel.${data.filters.channel}`)}</span>
+              )}
             </p>
             <h1 className="headline" id="overview-title">
               {head?.title ?? t('nav.overview')}
             </h1>
             {head && <p className="hero-sub">{head.sub}</p>}
+            <div className="filter-bar" role="group" aria-label={t('filter.label')}>
+              <SlidersHorizontal size={16} aria-hidden className="filter-icon" />
+              <FilterPill
+                label={t('filter.region')}
+                value={query.region ?? ''}
+                options={[['', t('filter.all')], ...REGIONS.map((r) => [r, t(`region.${r}`)] as const)]}
+                onChange={(region) => update({ region })}
+              />
+              <FilterPill
+                label={t('filter.channel')}
+                value={query.channel ?? ''}
+                options={[
+                  ['', t('filter.allChannels')],
+                  ...CHANNELS.map((c) => [c, t(`channel.${c}`)] as const),
+                ]}
+                onChange={(channel) => update({ channel })}
+              />
+              {filtered && (
+                <button
+                  type="button"
+                  className="filter-clear"
+                  onClick={() => update({ region: undefined, channel: undefined })}
+                >
+                  <X size={14} aria-hidden />
+                  {t('filter.reset')}
+                </button>
+              )}
+              {data && (
+                <Link className="filter-orders" to={ordersLink(data, { from: data.from, to: data.to })}>
+                  {t('filter.viewOrders', { count: fmt.number(data.kpis.orders.current) })}
+                  <ArrowRight size={14} aria-hidden />
+                </Link>
+              )}
+            </div>
           </div>
           <div className="hero-side">
             <div className="segmented" role="group" aria-label={t('period.label')}>
@@ -126,6 +191,8 @@ export default function OverviewPage() {
             />
           </section>
 
+          <Drivers summary={data} />
+
           <div className="bento">
             <section className="card bento-map" aria-labelledby="regions-title">
               <div className="card-head">
@@ -156,7 +223,10 @@ export default function OverviewPage() {
                   </p>
                 </div>
               </div>
-              <CalendarHeatmap days={data.daily} />
+              <CalendarHeatmap
+                days={data.daily}
+                linkFor={(date) => ordersLink(data, { from: date, to: date })}
+              />
             </section>
             <section className="card bento-products" aria-labelledby="products-title">
               <div className="card-head">

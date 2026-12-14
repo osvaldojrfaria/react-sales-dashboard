@@ -87,6 +87,39 @@ export interface SeriesPoint {
   cancelled: number
   previous: number | null
   previousDate: string | null
+  /** What the seasonal model expected for this bucket (same bucket a year earlier × growth). */
+  expected: number | null
+}
+
+/** One bucket after the end of the data: the seasonal model's estimate and its 80% range. */
+export interface ForecastPoint {
+  date: string
+  end: string
+  value: number
+  low: number
+  high: number
+}
+
+/** A bucket that landed far from what the model expected (|z| ≥ 2). */
+export interface Anomaly {
+  date: string
+  actual: number
+  expected: number
+  /** actual / expected − 1 */
+  change: number
+}
+
+/** Revenue of one part of the business, now and in the previous period. */
+export interface Driver<K extends string> {
+  key: K
+  current: number
+  previous: number
+}
+
+/** Cross-filters of the overview. Each breakdown ignores its own dimension, so it still shows every option. */
+export interface OverviewFilters {
+  region?: Region
+  channel?: Channel
 }
 
 export const EVENTS = ['holidays', 'newYear'] as const
@@ -126,4 +159,17 @@ export interface Summary {
   events: SeriesEvent[]
   /** Every day of the last 12 months of data, for the calendar heatmap. */
   daily: DayActivity[]
+  filters: OverviewFilters
+  /** Where the change in revenue came from. Null when there is no previous period. */
+  drivers: {
+    region: Driver<Region>[]
+    channel: Driver<Channel>[]
+    /** Revenue change split in two: more or fewer orders (volume) and bigger or smaller orders (price). */
+    volume: number
+    price: number
+  } | null
+  /** Too few orders per bucket for the model: forecast and anomalies are left out. */
+  thinData: boolean
+  forecast: ForecastPoint[]
+  anomalies: Anomaly[]
 }

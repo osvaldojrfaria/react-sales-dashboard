@@ -829,7 +829,7 @@ select {
   list-style: none;
   font-size: 14px;
 }
-.seg-legend li {
+.seg-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
@@ -1424,7 +1424,7 @@ tfoot td {
   width: 100%;
   height: auto;
 }
-.map-region path {
+.map-region {
   stroke: var(--surface);
   stroke-width: 1.5;
   cursor: pointer;
@@ -1432,10 +1432,12 @@ tfoot td {
     fill 500ms ease,
     opacity 200ms ease;
 }
-.map-plot:hover .map-region path {
-  opacity: 0.55;
+.map-plot:hover .map-region,
+.map-plot.has-selection .map-region:not(.is-selected) {
+  opacity: 0.45;
 }
-.map-plot:hover .map-region:hover path {
+.map-plot .map-region:hover,
+.map-plot .map-region.is-selected {
   opacity: 1;
 }
 .map-borders {
@@ -1863,4 +1865,450 @@ kbd {
 .map-skeleton {
   aspect-ratio: 960 / 470;
   border-radius: 12px;
+}
+
+/* Round 4: cross-filters, forecast, revenue bridge and highlights */
+:root {
+  --forecast-zone: rgb(37 125 224 / 6%);
+  --wf-up: #2e9e62;
+  --wf-down: #e5484d;
+}
+:root[data-theme='dark'] {
+  --forecast-zone: rgb(255 255 255 / 4%);
+  --wf-up: #3dbb78;
+  --wf-down: #f2555a;
+}
+.hero {
+  --forecast-zone: rgb(255 255 255 / 5%);
+}
+.kicker-tag {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.kicker-tag + .kicker-tag {
+  margin-left: 6px;
+}
+
+/* Filter bar in the hero */
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 22px;
+}
+.filter-icon {
+  color: var(--ink-2);
+  margin-right: 2px;
+}
+.filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding-left: 14px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 6%);
+  font-size: 14px;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.filter-pill:hover {
+  background: rgb(255 255 255 / 11%);
+}
+.filter-pill:focus-within {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+.filter-pill label {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.filter-pill select {
+  /* Size to the chosen option, not the longest one. */
+  field-sizing: content;
+  min-width: 0;
+  appearance: none;
+  min-height: 34px;
+  padding: 0 30px 0 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    right 11px center no-repeat;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  color-scheme: dark;
+  cursor: pointer;
+  box-shadow: none;
+}
+.filter-pill select:focus-visible {
+  outline: none;
+}
+.filter-pill.is-active {
+  border-color: #ff4d8d;
+  background: rgb(224 17 95 / 28%);
+}
+.filter-clear,
+.filter-orders {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: #ffffff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.filter-clear:hover,
+.filter-orders:hover {
+  background: rgb(255 255 255 / 10%);
+}
+.filter-orders {
+  color: var(--ink-2);
+}
+.filter-orders:hover {
+  color: #ffffff;
+}
+
+/* Forecast on the revenue chart */
+.key-band {
+  display: inline-block;
+  width: 18px;
+  height: 10px;
+  border-top: 2px dashed var(--series-1);
+  background: color-mix(in srgb, var(--series-1) 28%, transparent);
+}
+.tooltip-event.is-anomaly {
+  background: none;
+  border: 1px dashed currentColor;
+}
+.forecast-row td {
+  color: var(--ink-2);
+  font-style: italic;
+}
+.forecast-row .range {
+  display: block;
+  font-size: 12px;
+}
+
+/* Cross-filter toggles */
+button.bar-row {
+  width: calc(100% + 20px);
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    background 0.15s;
+}
+/* Unselected options fade their marks only: the text keeps its contrast. */
+.bars.has-selection .bar-row[aria-pressed='false'] .bar-fill {
+  opacity: 0.35;
+}
+.bars.has-selection .bar-row[aria-pressed='false'] :is(.bar-label, .bar-value) {
+  color: var(--ink-2);
+}
+.bar-row[aria-pressed='true'],
+.seg-row[aria-pressed='true'] {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+button.seg-row {
+  width: calc(100% + 16px);
+  margin: -5px -8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    opacity 0.2s,
+    background 0.15s;
+}
+button.seg-row:hover {
+  background: var(--hover);
+}
+.mix.has-selection .seg-row[aria-pressed='false'] .badge-dot,
+.mix.has-selection .segbar span:not(.is-selected) {
+  opacity: 0.35;
+}
+.mix.has-selection .seg-row[aria-pressed='false'] {
+  color: var(--ink-2);
+}
+.segbar span {
+  transition: opacity 0.2s;
+}
+
+/* What changed: revenue bridge + highlights */
+.drivers {
+  animation: rise 560ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms both;
+}
+.drivers-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.drivers-body > :only-child {
+  grid-column: 1 / -1;
+}
+.segmented.small button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+.segmented button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.wf {
+  padding-top: 26px;
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  overflow: clip;
+}
+.wf-axis {
+  position: relative;
+  height: 260px;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.wf-axis span {
+  position: absolute;
+  right: 8px;
+  translate: 0 50%;
+  white-space: nowrap;
+}
+.wf-axis span::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 8px);
+  width: 3000px;
+  border-top: 1px solid var(--grid);
+}
+.wf-plot {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  column-gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wf-step {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wf-col {
+  position: relative;
+  height: 260px;
+  border-bottom: 1px solid var(--axis);
+}
+.wf-bar {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  border-radius: 4px;
+  background: var(--series-1);
+  transform-origin: bottom;
+  animation: grow 700ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.wf-step:first-child .wf-bar {
+  background: var(--series-prev);
+}
+.is-up .wf-bar {
+  background: var(--wf-up);
+}
+.is-down .wf-bar {
+  background: var(--wf-down);
+}
+/* The axis does not start at zero: a slanted cut shows the totals are truncated. */
+.wf-bar.is-broken::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: 14px;
+  height: 5px;
+  background: var(--surface);
+  transform: skewY(-14deg);
+}
+.wf-link {
+  position: absolute;
+  left: 84%;
+  width: calc(32% + 10px);
+  border-top: 1px dashed var(--ink-2);
+  opacity: 0.7;
+}
+.wf-value {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  translate: 0 -6px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+/* The last label stays inside the chart, whatever its length. */
+.wf-step:last-child .wf-value {
+  left: auto;
+  right: 0;
+  min-width: 100%;
+  text-align: right;
+}
+.is-up .wf-value {
+  color: var(--good);
+}
+.is-down .wf-value {
+  color: var(--bad);
+}
+.wf-label {
+  padding-top: 8px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--ink-2);
+  hyphens: auto;
+  overflow-wrap: break-word;
+}
+.wf-note {
+  grid-column: 2;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+.insights h3 {
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.insights ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.insight {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 12px 14px 12px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.insight p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.insight-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--series-1);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.insight.is-good .insight-icon {
+  color: var(--good);
+}
+.insight.is-bad .insight-icon {
+  color: var(--bad);
+}
+.insight-note {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+@media (max-width: 1100px) {
+  .drivers-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 720px) {
+  .wf {
+    grid-template-columns: 44px minmax(0, 1fr);
+  }
+  .wf-plot {
+    column-gap: 4px;
+  }
+  .wf-label,
+  .wf-value {
+    font-size: 11px;
+  }
+}
+
+/* Saved views in the side navigation */
+.nav-views {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: -12px;
+}
+.nav-heading {
+  margin: 0;
+  padding: 0 12px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--nav-ink-2);
+}
+.nav-views .nav-list a {
+  min-height: 38px;
+  font-size: 14px;
+  color: var(--nav-ink-2);
+}
+.nav-views .nav-list a:hover,
+.nav-views .nav-list a[aria-current='page'] {
+  color: var(--nav-ink);
+}
+.nav-views .nav-list a[aria-current='page'] {
+  background: var(--nav-hover);
+}
+@media (max-width: 1100px) {
+  .nav-views {
+    display: none;
+  }
 }

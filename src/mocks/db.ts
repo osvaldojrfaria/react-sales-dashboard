@@ -1,7 +1,11 @@
-import type { CustomerQuery, OrderQuery } from '../api/query'
-import { CHANNELS, EVENTS, ORDER_STATUSES } from '../api/types'
+import type { CustomerQuery, OrderQuery, OverviewQuery } from '../api/query'
+import { CHANNELS, EVENTS, ORDER_STATUSES, REGIONS } from '../api/types'
 import type {
+  Anomaly,
   CustomerDetail,
+  Driver,
+  ForecastPoint,
+  OverviewFilters,
   DayActivity,
   EventKey,
   CustomerRow,
@@ -12,7 +16,6 @@ import type {
   OrderStatus,
   Page,
   Period,
-  Region,
   SeriesPoint,
   SortDir,
   Summary,
@@ -82,7 +85,7 @@ function buckets(start: string, end: string, granularity: Granularity) {
       : granularity === 'week'
         ? addDays(start, Math.floor(daysBetween(start, date) / 7) * 7)
         : `${date.slice(0, 7)}-01`
-  const byKey = new Map<string, Omit<SeriesPoint, 'previous' | 'previousDate'>>()
+  const byKey = new Map<string, Omit<SeriesPoint, 'previous' | 'previousDate' | 'expected'>>()
   for (let date = start; date <= end; date = addDays(date, 1)) {
     const key = keyOf(date)
     const point = byKey.get(key)
@@ -90,6 +93,131 @@ function buckets(start: string, end: string, granularity: Granularity) {
     else byKey.set(key, { date: key < start ? start : key, end: date, revenue: 0, orders: 0, cancelled: 0 })
   }
   return { points: [...byKey.values()], at: (date: string) => byKey.get(keyOf(date))! }
+}
+
+const matchesFilters = (o: Order, f: OverviewFilters) =>
+  (!f.region || o.region === f.region) && (!f.channel || o.channel === f.channel)
+
+/** Every day of the last 12 months of data, for the calendar heatmap. */
+function dailyActivity(list: Order[]): DayActivity[] {
+  const first = addDays(DATA_END, -364)
+  const byDate = new Map<string, DayActivity>()
+  for (let date = first; date <= DATA_END; date = addDays(date, 1))
+    byDate.set(date, { date, orders: 0, revenue: 0 })
+  for (const order of list) {
+    const day = byDate.get(order.date)
+    if (!day) continue
+    day.orders++
+    if (order.status !== 'cancelled') day.revenue += order.total
+  }
+  return [...byDate.values()].map((d) => ({ ...d, revenue: money(d.revenue) }))
+}
+
+/** Revenue between two dates in O(1), from running totals per day. Null outside the data. */
+function revenueIndex(list: Order[]) {
+  const days = daysBetween(DATA_START, DATA_END) + 1
+  const running = new Float64Array(days + 1)
+  for (const order of list) {
+    if (order.status !== 'cancelled') running[daysBetween(DATA_START, order.date) + 1] += order.total
+  }
+  for (let i = 1; i <= days; i++) running[i] += running[i - 1]
+  return (from: string, to: string): number | null =>
+    from < DATA_START || to > DATA_END
+      ? null
+      : running[daysBetween(DATA_START, to) + 1] - running[daysBetween(DATA_START, from)]
+}
+
+/** Buckets forecast past the end of the data, per granularity. */
+const HORIZON: Record<Granularity, number> = { day: 7, week: 4, month: 3 }
+/** z for a two-sided 80% range. */
+const Z80 = 1.2816
+/** Below this many orders per bucket the noise drowns the signal: no forecast, no anomalies. */
+export const MIN_ORDERS_PER_BUCKET = 8
+/** Modified z-score above which a bucket is flagged as unusual. */
+const ANOMALY_Z = 3
+const median = (values: number[]) => {
+  const sorted = values.toSorted((a, b) => a - b)
+  const mid = sorted.length >> 1
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/**
+ * Seasonal naive model with growth: a bucket is expected to bring what the same bucket
+ * brought a year earlier (same calendar month, or 52 weeks back to keep the weekday),
+ * times the growth rate. The spread of past errors gives the anomalies and the forecast range.
+ */
+function seasonalModel(
+  points: { date: string; end: string; revenue: number }[],
+  granularity: Granularity,
+  revenueIn: (from: string, to: string) => number | null,
+) {
+  // Single days are noisy: a day is compared with the mean of the same weekday over 5 weeks a year earlier.
+  const sameWeekdays = (date: string) => {
+    const days = [-14, -7, 0, 7, 14].map((offset) =>
+      revenueIn(addDays(date, offset - 364), addDays(date, offset - 364)),
+    )
+    return days.every((d) => d !== null) ? days.reduce<number>((sum, d) => sum + d!, 0) / days.length : null
+  }
+  const yearAgo = (date: string, end: string) =>
+    granularity === 'month'
+      ? revenueIn(addMonths(date, -12), addDays(addMonths(addDays(end, 1), -12), -1))
+      : granularity === 'day'
+        ? sameWeekdays(date)
+        : revenueIn(addDays(date, -364), addDays(end, -364))
+  const base = points.map((p) => yearAgo(p.date, p.end))
+  const fitted = points.filter((_, i) => base[i])
+  const growth =
+    fitted.reduce((sum, p) => sum + p.revenue, 0) / base.reduce<number>((sum, b) => sum + (b ?? 0), 0)
+  const expected = base.map((b) => (b && Number.isFinite(growth) ? money(b * growth) : null))
+  const errors = points.flatMap((p, i) => (expected[i] ? [p.revenue / expected[i] - 1] : []))
+  const mean = errors.reduce((sum, e) => sum + e, 0) / errors.length
+  // Anomalies use the modified z-score (median and MAD): one wild bucket cannot hide the others.
+  const center = errors.length ? median(errors) : 0
+  const mad = errors.length ? median(errors.map((e) => Math.abs(e - center))) : 0
+  const spread = Math.sqrt(errors.reduce((sum, e) => sum + (e - mean) ** 2, 0) / (errors.length - 1))
+
+  // The forecast grows from the last 13 weeks, the most recent trend.
+  const recent = revenueIn(addDays(DATA_END, -90), DATA_END)
+  const recentBase = revenueIn(addDays(DATA_END, -454), addDays(DATA_END, -364))
+  const trend = recent && recentBase ? recent / recentBase : null
+  const forecast: ForecastPoint[] = []
+  if (trend && errors.length >= 3) {
+    let date = addDays(DATA_END, 1)
+    for (let h = 1; h <= HORIZON[granularity]; h++) {
+      const end =
+        granularity === 'month'
+          ? addDays(addMonths(date, 1), -1)
+          : addDays(date, granularity === 'week' ? 6 : 0)
+      const value = (yearAgo(date, end) ?? 0) * trend
+      // Each bucket has its own base from a year earlier, so errors do not pile up like a random walk;
+      // the range widens a little with the horizon for the uncertainty in the trend.
+      const margin = Z80 * spread * Math.sqrt(1 + (h - 1) / HORIZON[granularity])
+      forecast.push({
+        date,
+        end,
+        value: money(value),
+        low: money(Math.max(0, value * (1 - margin))),
+        high: money(value * (1 + margin)),
+      })
+      date = addDays(end, 1)
+    }
+  }
+
+  return {
+    expected,
+    forecast,
+    anomalies: (series: { date: string; revenue: number }[]): Anomaly[] =>
+      errors.length < 6
+        ? []
+        : series.flatMap((p, i) => {
+            const e = expected[i]
+            if (!e) return []
+            const change = p.revenue / e - 1
+            return mad && Math.abs((0.6745 * (change - center)) / mad) >= ANOMALY_Z
+              ? [{ date: p.date, actual: p.revenue, expected: e, change }]
+              : []
+          }),
+  }
 }
 
 export function createDb({ orders, customers, products: catalog }: Dataset) {
@@ -106,18 +234,6 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
     }
   })
   const customerById = new Map(customerRows.map((c) => [c.id, c]))
-  const between = (from: string, to: string) => orders.filter((o) => o.date >= from && o.date <= to)
-
-  const dailyFrom = addDays(DATA_END, -364)
-  const dailyByDate = new Map<string, DayActivity>()
-  for (let date = dailyFrom; date <= DATA_END; date = addDays(date, 1))
-    dailyByDate.set(date, { date, orders: 0, revenue: 0 })
-  for (const order of between(dailyFrom, DATA_END)) {
-    const day = dailyByDate.get(order.date)!
-    day.orders++
-    if (order.status !== 'cancelled') day.revenue += order.total
-  }
-  const daily = [...dailyByDate.values()].map((d) => ({ ...d, revenue: money(d.revenue) }))
 
   function filterOrders(query: OrderQuery): Order[] {
     const needle = query.q.toLowerCase()
@@ -126,6 +242,7 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         (o) =>
           (!query.status || o.status === query.status) &&
           (!query.region || o.region === query.region) &&
+          (!query.channel || o.channel === query.channel) &&
           (!query.from || o.date >= query.from) &&
           (!query.to || o.date <= query.to) &&
           matches(needle, o.id, o.customerName),
@@ -134,15 +251,19 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
   }
 
   return {
-    summary(period: Period): Summary {
+    summary({ period, region, channel }: OverviewQuery): Summary {
+      const filters: OverviewFilters = { ...(region && { region }), ...(channel && { channel }) }
+      const scoped = orders.filter((o) => matchesFilters(o, filters))
       const from = PERIOD_START[period]
       const to = DATA_END
       const length = daysBetween(from, to) + 1
       const previousFrom = addDays(from, -length)
       const hasPrevious = previousFrom >= DATA_START
       const previousTo = addDays(from, -1)
-      const current = between(from, to)
-      const previous = hasPrevious ? between(previousFrom, previousTo) : []
+      const between = (list: Order[], start: string, end: string) =>
+        list.filter((o) => o.date >= start && o.date <= end)
+      const current = between(scoped, from, to)
+      const previous = hasPrevious ? between(scoped, previousFrom, previousTo) : []
       const now = kpis(current)
       const before = hasPrevious ? kpis(previous) : null
       const kpi = (key: keyof typeof now): Kpi => ({ current: now[key], previous: before?.[key] ?? null })
@@ -150,10 +271,8 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
       const granularity = GRANULARITY[period]
       const series = buckets(from, to, granularity)
       const previousSeries = hasPrevious ? buckets(previousFrom, previousTo, granularity) : null
-      const regions = new Map<Region, { region: Region; revenue: number; orders: number }>()
       const products = new Map<string, Summary['topProducts'][number]>()
       const statuses = new Map<OrderStatus, number>(ORDER_STATUSES.map((status) => [status, 0]))
-      const channels = new Map(CHANNELS.map((channel) => [channel, { channel, orders: 0, revenue: 0 }]))
 
       for (const order of previous) {
         if (order.status !== 'cancelled') previousSeries!.at(order.date).revenue += order.total
@@ -162,18 +281,11 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         const point = series.at(order.date)
         point.orders++
         statuses.set(order.status, statuses.get(order.status)! + 1)
-        const channel = channels.get(order.channel)!
-        channel.orders++
         if (order.status === 'cancelled') {
           point.cancelled++
           continue
         }
         point.revenue += order.total
-        channel.revenue += order.total
-        const region = regions.get(order.region) ?? { region: order.region, revenue: 0, orders: 0 }
-        region.revenue += order.total
-        region.orders++
-        regions.set(order.region, region)
         for (const item of order.items) {
           const product = products.get(item.productId) ?? {
             productId: item.productId,
@@ -188,12 +300,59 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         }
       }
 
+      // Each breakdown ignores the filter on its own dimension, so it still offers every option.
+      const regionOrders = between(
+        orders.filter((o) => matchesFilters(o, { channel })),
+        from,
+        to,
+      )
+      const channelOrders = between(
+        orders.filter((o) => matchesFilters(o, { region })),
+        from,
+        to,
+      )
+      const revenueBy = <K extends string>(list: Order[], keys: readonly K[], keyOf: (o: Order) => K) => {
+        const totals = new Map(keys.map((key) => [key, { revenue: 0, orders: 0 }]))
+        for (const order of list) {
+          const total = totals.get(keyOf(order))!
+          total.orders++
+          if (order.status !== 'cancelled') total.revenue += order.total
+        }
+        return keys.map((key) => ({
+          key,
+          revenue: money(totals.get(key)!.revenue),
+          orders: totals.get(key)!.orders,
+        }))
+      }
+      const driversBy = <K extends string>(keys: readonly K[], keyOf: (o: Order) => K): Driver<K>[] => {
+        const after = revenueBy(current, keys, keyOf)
+        const earlier = revenueBy(previous, keys, keyOf)
+        return keys.map((key, i) => ({ key, current: after[i].revenue, previous: earlier[i].revenue }))
+      }
+
       const earlier = previousSeries?.points ?? []
+      const thinData = current.length / series.points.length < MIN_ORDERS_PER_BUCKET
+      const model = thinData
+        ? { expected: series.points.map(() => null), forecast: [], anomalies: () => [] }
+        : seasonalModel(series.points, granularity, revenueIndex(scoped))
+      const revenueSeries = series.points.map((p, i) => ({
+        ...p,
+        revenue: money(p.revenue),
+        previous: earlier[i] ? money(earlier[i].revenue) : null,
+        previousDate: earlier[i]?.date ?? null,
+        expected: model.expected[i],
+      }))
+      const validNow = current.length - Math.round(now.cancellationRate * current.length)
+      const validBefore = previous.length - Math.round((before?.cancellationRate ?? 0) * previous.length)
+      const volume =
+        before && validBefore ? money((validNow - validBefore) * (before.revenue / validBefore)) : 0
+
       return {
         period,
         from,
         to,
         granularity,
+        filters,
         previousFrom: hasPrevious ? previousFrom : null,
         previousTo: hasPrevious ? previousTo : null,
         kpis: {
@@ -202,16 +361,15 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
           avgOrderValue: kpi('avgOrderValue'),
           cancellationRate: kpi('cancellationRate'),
         },
-        revenueSeries: series.points.map((p, i) => ({
-          ...p,
-          revenue: money(p.revenue),
-          previous: earlier[i] ? money(earlier[i].revenue) : null,
-          previousDate: earlier[i]?.date ?? null,
-        })),
+        revenueSeries,
         statusMix: [...statuses].map(([status, orders]) => ({ status, orders })),
-        channelMix: [...channels.values()].map((c) => ({ ...c, revenue: money(c.revenue) })),
-        revenueByRegion: [...regions.values()]
-          .map((r) => ({ ...r, revenue: money(r.revenue) }))
+        channelMix: revenueBy(channelOrders, CHANNELS, (o) => o.channel).map(({ key, ...rest }) => ({
+          channel: key,
+          ...rest,
+        })),
+        revenueByRegion: revenueBy(regionOrders, REGIONS, (o) => o.region)
+          .filter((r) => r.orders > 0)
+          .map(({ key, ...rest }) => ({ region: key, ...rest }))
           .sort((a, b) => b.revenue - a.revenue),
         topProducts: [...products.values()]
           .sort((a, b) => b.revenue - a.revenue)
@@ -226,7 +384,18 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
             .filter((date) => date >= from && date <= to)
             .map((date) => ({ key, date, bucket: series.at(date).date })),
         ).sort((a, b) => a.date.localeCompare(b.date)),
-        daily,
+        daily: dailyActivity(scoped),
+        drivers: before
+          ? {
+              region: driversBy(REGIONS, (o) => o.region),
+              channel: driversBy(CHANNELS, (o) => o.channel),
+              volume,
+              price: money(now.revenue - before.revenue - volume),
+            }
+          : null,
+        thinData,
+        forecast: model.forecast,
+        anomalies: model.anomalies(revenueSeries),
       }
     },
 

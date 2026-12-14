@@ -5,7 +5,7 @@ import { Link, Outlet, useLocation } from 'react-router'
 import { api } from '../../api/client'
 import { parseOrderQuery } from '../../api/query'
 import { useOrders } from '../../api/queries'
-import { ORDER_STATUSES, REGIONS, type OrderRow } from '../../api/types'
+import { CHANNELS, ORDER_STATUSES, REGIONS, type OrderRow } from '../../api/types'
 import { DataTable } from '../../components/DataTable'
 import { columnHelper, type Columns } from '../../components/table'
 import { Pager } from '../../components/Pager'
@@ -105,6 +105,12 @@ export default function OrdersPage() {
           value={query.region ?? ''}
           options={[['', t('filter.all')], ...REGIONS.map((r) => [r, t(`region.${r}`)] as const)]}
           onChange={(region) => update({ region })}
+        />
+        <Select
+          label={t('filter.channel')}
+          value={query.channel ?? ''}
+          options={[['', t('filter.allChannels')], ...CHANNELS.map((c) => [c, t(`channel.${c}`)] as const)]}
+          onChange={(channel) => update({ channel })}
         />
         <div className="field">
           <label htmlFor="from">{t('filter.from')}</label>

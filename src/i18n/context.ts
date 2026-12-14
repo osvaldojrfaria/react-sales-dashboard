@@ -18,6 +18,13 @@ export function createI18n(locale: Locale) {
     notation: 'compact',
     maximumFractionDigits: 1,
   })
+  const signedCompact = new Intl.NumberFormat(tag, {
+    style: 'currency',
+    currency: 'USD',
+    notation: 'compact',
+    maximumFractionDigits: 1,
+    signDisplay: 'exceptZero',
+  })
   const number = new Intl.NumberFormat(tag)
   const decimal = new Intl.NumberFormat(tag, { maximumFractionDigits: 1 })
   const percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 1 })
@@ -29,6 +36,7 @@ export function createI18n(locale: Locale) {
   const date = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' })
   const day = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' })
   const month = new Intl.DateTimeFormat(tag, { month: 'short', year: '2-digit', timeZone: 'UTC' })
+  const monthYear = new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
   const t: Translate = (key, vars = {}) =>
     MESSAGES[locale][key].replace(/\{(\w+)\}/g, (match, name: string) =>
@@ -42,6 +50,8 @@ export function createI18n(locale: Locale) {
     fmt: {
       currency: (n: number) => currency.format(n),
       compactCurrency: (n: number) => compact.format(n),
+      // A true minus sign: lines never break between it and the amount.
+      signedCompact: (n: number) => signedCompact.format(n).replace('-', '\u2212'),
       number: (n: number) => number.format(n),
       decimal: (n: number) => decimal.format(n),
       percent: (n: number) => percent.format(n),
@@ -49,6 +59,7 @@ export function createI18n(locale: Locale) {
       date: (iso: string) => date.format(toDate(iso)),
       day: (iso: string) => day.format(toDate(iso)),
       month: (iso: string) => month.format(toDate(iso)),
+      monthYear: (iso: string) => monthYear.format(toDate(iso)),
     },
   }
 }

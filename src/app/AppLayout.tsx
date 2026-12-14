@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   Database,
   LayoutDashboard,
   Moon,
@@ -9,7 +10,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { Suspense, useEffect, useState } from 'react'
-import { Link, NavLink, Outlet } from 'react-router'
+import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { Loading } from '../components/States'
 import { LOCALES, useI18n, type Locale } from '../i18n/context'
 import type { MessageKey } from '../i18n/messages'
@@ -21,6 +22,13 @@ const NAV: readonly { to: string; label: MessageKey; icon: LucideIcon }[] = [
   { to: '/', label: 'nav.overview', icon: LayoutDashboard },
   { to: '/orders', label: 'nav.orders', icon: ShoppingBag },
   { to: '/customers', label: 'nav.customers', icon: Users },
+]
+
+/** Bookmarked filter combinations: every view is just a URL, so saving one is saving a link. */
+const VIEWS: readonly { to: string; label: MessageKey }[] = [
+  { to: '/?period=12m&region=eu', label: 'views.euYear' },
+  { to: '/?period=30d&channel=mobile', label: 'views.mobileMonth' },
+  { to: '/orders?status=cancelled', label: 'views.cancelled' },
 ]
 
 function Brand() {
@@ -45,6 +53,7 @@ export default function AppLayout() {
   const { t, fmt, locale, setLocale } = useI18n()
   const { theme, toggleTheme } = useTheme()
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const { pathname, search } = useLocation()
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -74,6 +83,21 @@ export default function AppLayout() {
             </li>
           ))}
         </ul>
+        <div className="nav-views">
+          <h2 className="nav-heading" id="views-title">
+            {t('views.title')}
+          </h2>
+          <ul className="nav-list" aria-labelledby="views-title">
+            {VIEWS.map(({ to, label }) => (
+              <li key={to}>
+                <Link to={to} aria-current={pathname + search === to ? 'page' : undefined}>
+                  <Bookmark size={18} aria-hidden />
+                  <span className="nav-label">{t(label)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
         <p className="nav-foot">{t('nav.footer')}</p>
       </nav>
       <div className="content">

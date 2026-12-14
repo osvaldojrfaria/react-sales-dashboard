@@ -5,6 +5,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
@@ -13,21 +14,36 @@ import {
   YAxis,
   type TooltipContentProps,
 } from 'recharts'
-import { CHANNELS, type Summary } from '../../api/types'
+import { CHANNELS, type Channel, type Summary } from '../../api/types'
 import { CATEGORY_ICON, STATUS_ICON } from '../../components/icons'
 import { useI18n } from '../../i18n/context'
-import { usePrefersReducedMotion } from '../../lib/motion'
+import { useMediaQuery, usePrefersReducedMotion } from '../../lib/motion'
+import { ordersLink, useOverviewQuery } from './filters'
 
 const AXIS = { fill: 'var(--ink-2)', fontSize: 12 }
-const ordersLink = (params: Record<string, string>) => `/orders?${new URLSearchParams(params)}`
 
-/** Pill at the foot of an event line; flips to the left of the line near the right edge. */
-function eventLabel(text: string, alignEnd: boolean) {
+/** A row of the revenue chart: a bucket of data, or a forecast bucket after the end of the data. */
+interface Row {
+  date: string
+  end: string
+  revenue?: number
+  previous?: number | null
+  orders?: number
+  forecast?: number
+  band?: [number, number]
+  ahead?: boolean
+}
+
+/**
+ * Pill at the foot of an event line; flips to the left of the line near the right edge.
+ * `row` lifts it one pill up, so that neighbours on a narrow chart do not overlap.
+ */
+function eventLabel(text: string, alignEnd: boolean, row = 0) {
   return function EventLabel({ viewBox }: { viewBox?: { x: number; y: number; height: number } }) {
     if (!viewBox) return null
     const width = text.length * 6.5 + 22
     const x = alignEnd ? viewBox.x - width - 6 : viewBox.x + 6
-    const y = viewBox.y + viewBox.height - 30
+    const y = viewBox.y + viewBox.height - 30 - row * 28
     return (
       <g className="event-label">
         <rect x={x} y={y} width={width} height={22} rx={11} />
@@ -43,14 +59,33 @@ export function RevenueChart({ summary }: { summary: Summary }) {
   const { t, fmt } = useI18n()
   const navigate = useNavigate()
   const reduced = usePrefersReducedMotion()
+  const narrow = useMediaQuery('(max-width: 720px)')
   const motion = { isAnimationActive: !reduced, animationDuration: 900, animationEasing: 'ease-out' as const }
-  const data = summary.revenueSeries
+  const actual = summary.revenueSeries
+  const ahead = summary.forecast
+  // The forecast line starts on the last real bucket so the two lines join.
+  const data: Row[] = [
+    ...actual.map((p, i) =>
+      i === actual.length - 1 && ahead.length
+        ? { ...p, forecast: p.revenue, band: [p.revenue, p.revenue] as [number, number] }
+        : p,
+    ),
+    ...ahead.map((f) => ({
+      date: f.date,
+      end: f.end,
+      forecast: f.value,
+      band: [f.low, f.high] as [number, number],
+      ahead: true,
+    })),
+  ]
   const eventAt = new Map(summary.events.map((e) => [e.bucket, e]))
+  const anomalyAt = new Map(summary.anomalies.map((a) => [a.date, a]))
+  const forecastAt = new Map(ahead.map((f) => [f.date, f]))
   const tick = summary.granularity === 'month' ? fmt.month : fmt.day
-  const peak = data.reduce((best, point) => (point.revenue > best.revenue ? point : best), data[0])
+  const peak = actual.reduce((best, point) => (point.revenue > best.revenue ? point : best), actual[0])
   const hasPrevious = summary.previousFrom !== null
   // Keep the peak label inside the plot when the peak sits at either edge.
-  const peakIndex = data.indexOf(peak)
+  const peakIndex = actual.indexOf(peak)
   const peakLabel = peakIndex >= data.length - 2 ? 'left' : peakIndex <= 1 ? 'right' : 'top'
   const label = t('chart.revenueSummary', {
     from: fmt.date(summary.from),
@@ -60,24 +95,51 @@ export function RevenueChart({ summary }: { summary: Summary }) {
   })
 
   function ChartTooltip({ active, payload }: TooltipContentProps) {
-    const point = payload?.[0]?.payload as Summary['revenueSeries'][number] | undefined
+    const point = payload?.[0]?.payload as Row | undefined
     if (!active || !point) return null
+    const span =
+      point.date === point.end ? fmt.date(point.date) : `${fmt.day(point.date)} – ${fmt.date(point.end)}`
+    const estimate = forecastAt.get(point.date)
+    if (estimate)
+      return (
+        <div className="tooltip">
+          <p className="tooltip-event">{t('chart.forecast')}</p>
+          <p className="tooltip-title">{span}</p>
+          <p className="tooltip-row">
+            <span className="key-line dashed" aria-hidden="true" />
+            {t('chart.expected')}
+            <strong>{fmt.currency(estimate.value)}</strong>
+          </p>
+          <p className="tooltip-row muted">
+            {t('chart.range')}
+            <strong>
+              {fmt.compactCurrency(estimate.low)} – {fmt.compactCurrency(estimate.high)}
+            </strong>
+          </p>
+        </div>
+      )
+    if (point.revenue === undefined) return null
     const change = point.previous ? (point.revenue - point.previous) / point.previous : null
     const event = eventAt.get(point.date)
+    const anomaly = anomalyAt.get(point.date)
     return (
       <div className="tooltip">
         {event && <p className="tooltip-event">{t(`event.${event.key}`)}</p>}
-        <p className="tooltip-title">
-          {point.date === point.end
-            ? fmt.date(point.date)
-            : `${fmt.day(point.date)} – ${fmt.date(point.end)}`}
-        </p>
+        {anomaly && (
+          <p className="tooltip-event is-anomaly">
+            {t('chart.unusual', {
+              change: fmt.change(anomaly.change),
+              expected: fmt.compactCurrency(anomaly.expected),
+            })}
+          </p>
+        )}
+        <p className="tooltip-title">{span}</p>
         <p className="tooltip-row">
           <span className="key-line" aria-hidden="true" />
           {t('chart.thisPeriod')}
           <strong>{fmt.currency(point.revenue)}</strong>
         </p>
-        {point.previous !== null && (
+        {point.previous != null && (
           <p className="tooltip-row">
             <span className="key-line dashed" aria-hidden="true" />
             {t('chart.previousPeriod')}
@@ -111,6 +173,12 @@ export function RevenueChart({ summary }: { summary: Summary }) {
               <span className="key-line dashed" aria-hidden="true" />
               {t('chart.previousPeriod')}
             </li>
+            {ahead.length > 0 && (
+              <li>
+                <span className="key-band" aria-hidden="true" />
+                {t('chart.forecastRange')}
+              </li>
+            )}
           </ul>
         )}
       </div>
@@ -121,7 +189,8 @@ export function RevenueChart({ summary }: { summary: Summary }) {
             margin={{ top: 28, right: 12, bottom: 0, left: 4 }}
             onClick={(state) => {
               const point = data[Number(state?.activeIndex)]
-              if (point) void navigate(ordersLink({ from: point.date, to: point.end }))
+              if (point && !point.ahead)
+                void navigate(ordersLink(summary, { from: point.date, to: point.end }))
             }}
           >
             <defs>
@@ -159,6 +228,44 @@ export function RevenueChart({ summary }: { summary: Summary }) {
                 {...motion}
               />
             )}
+            {ahead.length > 0 && (
+              <ReferenceArea
+                x1={actual[actual.length - 1].date}
+                x2={ahead[ahead.length - 1].date}
+                fill="var(--forecast-zone)"
+                stroke="none"
+                label={{
+                  value: t('chart.forecast'),
+                  position: 'insideTopRight',
+                  fill: 'var(--ink-2)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              />
+            )}
+            {ahead.length > 0 && (
+              <Area
+                dataKey="band"
+                type="monotone"
+                stroke="none"
+                fill="var(--series-1)"
+                fillOpacity={0.18}
+                activeDot={false}
+                isAnimationActive={false}
+              />
+            )}
+            {ahead.length > 0 && (
+              <Line
+                dataKey="forecast"
+                type="monotone"
+                stroke="var(--series-1)"
+                strokeWidth={2}
+                strokeDasharray="6 4"
+                dot={false}
+                activeDot={{ r: 5, fill: 'var(--series-1)', stroke: 'var(--surface-ring)', strokeWidth: 2 }}
+                isAnimationActive={false}
+              />
+            )}
             <Area
               dataKey="revenue"
               type="monotone"
@@ -168,7 +275,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
               activeDot={{ r: 6, fill: 'var(--series-1)', stroke: 'var(--surface-ring)', strokeWidth: 2 }}
               {...motion}
             />
-            {summary.events.map((e) => (
+            {summary.events.map((e, i) => (
               <ReferenceLine
                 key={e.date}
                 x={e.bucket}
@@ -177,7 +284,32 @@ export function RevenueChart({ summary }: { summary: Summary }) {
                 label={eventLabel(
                   t(`event.${e.key}`),
                   data.findIndex((p) => p.date === e.bucket) > data.length * 0.7,
+                  narrow ? i % 2 : 0,
                 )}
+              />
+            ))}
+            {summary.anomalies.map((a) => (
+              <ReferenceDot
+                key={a.date}
+                x={a.date}
+                y={a.actual}
+                r={10}
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth={1.5}
+                strokeDasharray="3 3"
+                label={
+                  a.date === peak.date
+                    ? undefined
+                    : {
+                        value: fmt.change(a.change),
+                        position: a.change > 0 ? 'top' : 'bottom',
+                        offset: 14,
+                        fill: 'var(--ink)',
+                        fontSize: 12,
+                        fontWeight: 700,
+                      }
+                }
               />
             ))}
             <ReferenceDot
@@ -220,16 +352,29 @@ export function RevenueChart({ summary }: { summary: Summary }) {
               </tr>
             </thead>
             <tbody>
-              {data.map((p) => (
+              {actual.map((p) => (
                 <tr key={p.date}>
                   <td>
-                    <Link to={ordersLink({ from: p.date, to: p.end })}>{tick(p.date)}</Link>
+                    <Link to={ordersLink(summary, { from: p.date, to: p.end })}>{tick(p.date)}</Link>
                   </td>
                   <td className="num">{fmt.currency(p.revenue)}</td>
                   {hasPrevious && (
                     <td className="num">{p.previous === null ? '—' : fmt.currency(p.previous)}</td>
                   )}
                   <td className="num">{fmt.number(p.orders)}</td>
+                </tr>
+              ))}
+              {ahead.map((f) => (
+                <tr key={f.date} className="forecast-row">
+                  <td>{t('chart.forecastOf', { date: tick(f.date) })}</td>
+                  <td className="num">
+                    {fmt.currency(f.value)}
+                    <span className="range">
+                      {fmt.compactCurrency(f.low)} – {fmt.compactCurrency(f.high)}
+                    </span>
+                  </td>
+                  {hasPrevious && <td className="num">—</td>}
+                  <td className="num">—</td>
                 </tr>
               ))}
             </tbody>
@@ -243,22 +388,27 @@ export function RevenueChart({ summary }: { summary: Summary }) {
 /** HTML bars: crisp at any size, each row a link to the matching orders. */
 export function RegionBars({ summary }: { summary: Summary }) {
   const { t, fmt } = useI18n()
+  const { query, toggle } = useOverviewQuery()
   const rows = summary.revenueByRegion
   const total = rows.reduce((sum, r) => sum + r.revenue, 0)
   const max = rows[0]?.revenue ?? 1
   return (
-    <ul className="bars">
+    <ul className={`bars${query.region ? ' has-selection' : ''}`}>
       {rows.map((r) => (
         <li key={r.region}>
-          <Link className="bar-row" to={ordersLink({ region: r.region, from: summary.from, to: summary.to })}>
+          <button
+            type="button"
+            className="bar-row"
+            aria-pressed={query.region === r.region}
+            onClick={() => toggle('region', r.region)}
+          >
             <span className="bar-label">{t(`region.${r.region}`)}</span>
             <span className="bar-value">{fmt.compactCurrency(r.revenue)}</span>
             <span className="bar-share">{fmt.percent(r.revenue / total)}</span>
             <span className="bar-track" aria-hidden="true">
               <span className="bar-fill" style={{ inlineSize: `${(r.revenue / max) * 100}%` }} />
             </span>
-            <span className="visually-hidden">, {t('chart.viewOrders')}</span>
-          </Link>
+          </button>
         </li>
       ))}
     </ul>
@@ -274,28 +424,60 @@ interface Segment {
 }
 
 /** One whole split into parts: a segmented bar plus a labelled legend (never color alone). */
-function SegmentMix({ title, segments }: { title: string; segments: Segment[] }) {
+function SegmentMix({
+  title,
+  segments,
+  selected,
+  onSelect,
+}: {
+  title: string
+  segments: Segment[]
+  selected?: string
+  onSelect?: (key: string) => void
+}) {
   const { fmt } = useI18n()
   const total = segments.reduce((sum, s) => sum + s.value, 0) || 1
   return (
-    <div className="mix">
+    <div className={`mix${selected ? ' has-selection' : ''}`}>
       <h3>{title}</h3>
       <div className="segbar" aria-hidden="true">
         {segments.map((s) => (
-          <span key={s.key} style={{ flexGrow: s.value, background: s.color }} />
+          <span
+            key={s.key}
+            className={s.key === selected ? 'is-selected' : undefined}
+            style={{ flexGrow: s.value, background: s.color }}
+          />
         ))}
       </div>
       <ul className="seg-legend">
-        {segments.map((s) => (
-          <li key={s.key}>
-            <span style={{ color: s.color, display: 'inline-flex' }}>
-              {s.icon ?? <span className="badge-dot" style={{ background: s.color }} />}
-            </span>
-            <span>{s.label}</span>
-            <span className="seg-value">{fmt.number(s.value)}</span>
-            <span className="seg-share">{fmt.percent(s.value / total)}</span>
-          </li>
-        ))}
+        {segments.map((s) => {
+          const content = (
+            <>
+              <span style={{ color: s.color, display: 'inline-flex' }}>
+                {s.icon ?? <span className="badge-dot" style={{ background: s.color }} />}
+              </span>
+              <span>{s.label}</span>
+              <span className="seg-value">{fmt.number(s.value)}</span>
+              <span className="seg-share">{fmt.percent(s.value / total)}</span>
+            </>
+          )
+          return (
+            <li key={s.key}>
+              {onSelect ? (
+                <button
+                  type="button"
+                  className="seg-row"
+                  aria-pressed={s.key === selected}
+                  onClick={() => onSelect(s.key)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <span className="seg-row">{content}</span>
+              )}
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
@@ -303,6 +485,7 @@ function SegmentMix({ title, segments }: { title: string; segments: Segment[] })
 
 export function StatusAndChannels({ summary }: { summary: Summary }) {
   const { t } = useI18n()
+  const { query, toggle } = useOverviewQuery()
   const channelColor = ['var(--series-1)', 'var(--slot-2)', 'var(--slot-3)']
   return (
     <>
@@ -321,6 +504,8 @@ export function StatusAndChannels({ summary }: { summary: Summary }) {
       />
       <SegmentMix
         title={t('chart.channels')}
+        selected={query.channel}
+        onSelect={(channel) => toggle('channel', channel as Channel)}
         segments={summary.channelMix.map(({ channel, orders }) => ({
           key: channel,
           label: t(`channel.${channel}`),

@@ -1,7 +1,6 @@
 import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query'
 import { api, ApiError } from './client'
-import type { CustomerQuery, OrderQuery } from './query'
-import type { Period } from './types'
+import type { CustomerQuery, OrderQuery, OverviewQuery } from './query'
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -16,10 +15,10 @@ export function createQueryClient(): QueryClient {
   })
 }
 
-export const useSummary = (period: Period) =>
+export const useSummary = (query: OverviewQuery) =>
   useQuery({
-    queryKey: ['summary', period],
-    queryFn: ({ signal }) => api.summary(period)(signal),
+    queryKey: ['summary', query],
+    queryFn: ({ signal }) => api.summary(query)(signal),
     placeholderData: keepPreviousData,
   })
 

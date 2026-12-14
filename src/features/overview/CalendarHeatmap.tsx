@@ -13,7 +13,13 @@ const isWeekend = (date: string) => [0, 6].includes(new Date(`${date}T00:00:00Z`
 const average = (days: DayActivity[]) => days.reduce((sum, d) => sum + d.orders, 0) / (days.length || 1)
 
 /** One square per day, weeks as columns (Monday first). Data starts on a Monday. */
-export function CalendarHeatmap({ days }: { days: DayActivity[] }) {
+export function CalendarHeatmap({
+  days,
+  linkFor,
+}: {
+  days: DayActivity[]
+  linkFor: (date: string) => string
+}) {
   const { t, fmt, tag } = useI18n()
   const navigate = useNavigate()
   const [hovered, setHovered] = useState<number | null>(null)
@@ -99,7 +105,7 @@ export function CalendarHeatmap({ days }: { days: DayActivity[] }) {
               className={`heat-cell heat-${level(d.orders)}${hovered === i ? ' is-active' : ''}`}
               style={{ '--c': Math.floor(i / 7) } as CSSProperties}
               onMouseEnter={() => setHovered(i)}
-              onClick={() => void navigate(`/orders?${new URLSearchParams({ from: d.date, to: d.date })}`)}
+              onClick={() => void navigate(linkFor(d.date))}
             />
           ))}
         </svg>

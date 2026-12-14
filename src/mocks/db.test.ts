@@ -68,7 +68,7 @@ describe('exportOrders', () => {
 
 describe('summary', () => {
   it('splits revenue consistently across series and regions', () => {
-    const s = db.summary('12m')
+    const s = db.summary({ period: '12m' })
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
     expect(sum(s.revenueSeries.map((p) => p.revenue))).toBeCloseTo(s.kpis.revenue.current, 0)
     expect(sum(s.revenueByRegion.map((r) => r.revenue))).toBeCloseTo(s.kpis.revenue.current, 0)
@@ -78,16 +78,16 @@ describe('summary', () => {
   })
 
   it('aligns the previous period bucket by bucket', () => {
-    const s = db.summary('13w')
+    const s = db.summary({ period: '13w' })
     expect(s.previousTo).toBe('2026-08-31')
     expect(s.revenueSeries.every((p) => p.previous !== null && p.previousDate! < s.from)).toBe(true)
     const sum = s.revenueSeries.reduce((a, p) => a + p.previous!, 0)
     expect(sum).toBeCloseTo(s.kpis.revenue.previous!, 0)
-    expect(db.summary('24m').revenueSeries.every((p) => p.previous === null)).toBe(true)
+    expect(db.summary({ period: '24m' }).revenueSeries.every((p) => p.previous === null)).toBe(true)
   })
 
   it('splits orders by status and channel', () => {
-    const s = db.summary('12m')
+    const s = db.summary({ period: '12m' })
     const byStatus = s.statusMix.reduce((a, x) => a + x.orders, 0)
     expect(byStatus).toBe(s.kpis.orders.current)
     expect(s.channelMix.reduce((a, x) => a + x.orders, 0)).toBe(byStatus)
@@ -97,31 +97,31 @@ describe('summary', () => {
   })
 
   it('compares with the previous period when the data has it', () => {
-    expect(db.summary('13w').kpis.orders.previous).toBeGreaterThan(0)
-    expect(db.summary('24m').kpis.orders.previous).toBeNull()
+    expect(db.summary({ period: '13w' }).kpis.orders.previous).toBeGreaterThan(0)
+    expect(db.summary({ period: '24m' }).kpis.orders.previous).toBeNull()
   })
 
   it('uses days for 30 days and full weeks for 13 weeks', () => {
-    expect(db.summary('30d').revenueSeries).toHaveLength(30)
-    expect(db.summary('13w').revenueSeries).toHaveLength(13)
+    expect(db.summary({ period: '30d' }).revenueSeries).toHaveLength(30)
+    expect(db.summary({ period: '13w' }).revenueSeries).toHaveLength(13)
   })
 })
 
 describe('customers', () => {
   it('marks calendar events on the bucket that contains them', () => {
-    const year = db.summary('12m')
+    const year = db.summary({ period: '12m' })
     expect(year.events.map((e) => [e.key, e.bucket])).toEqual([
       ['newYear', '2026-01-01'],
       ['holidays', '2026-11-01'],
     ])
-    const weeks = db.summary('13w')
+    const weeks = db.summary({ period: '13w' })
     const week = weeks.revenueSeries.find((p) => p.date <= '2026-11-01' && p.end >= '2026-11-01')!
     expect(weeks.events).toEqual([{ key: 'holidays', date: '2026-11-01', bucket: week.date }])
-    expect(db.summary('24m').events).toHaveLength(4)
+    expect(db.summary({ period: '24m' }).events).toHaveLength(4)
   })
 
   it('counts orders for every day of the last 12 months', () => {
-    const { daily } = db.summary('30d')
+    const { daily } = db.summary({ period: '30d' })
     expect(daily).toHaveLength(365)
     expect(daily[0].date).toBe('2025-12-01')
     expect(daily.at(-1)!.date).toBe('2026-11-30')
@@ -142,5 +142,87 @@ describe('customers', () => {
     const c = data.customers[10]
     const page = db.listCustomers(parseCustomerQuery(new URLSearchParams(`q=${c.email}&region=${c.region}`)))
     expect(page.items.map((x) => x.id)).toEqual([c.id])
+  })
+})
+
+describe('summary cross-filters', () => {
+  const s = db.summary({ period: '12m', region: 'eu' })
+  const inPeriod = data.orders.filter((o) => o.date >= s.from && o.date <= s.to)
+
+  it('applies the filters to the figures', () => {
+    expect(s.filters).toEqual({ region: 'eu' })
+    expect(s.kpis.orders.current).toBe(inPeriod.filter((o) => o.region === 'eu').length)
+    expect(s.daily.reduce((sum, d) => sum + d.orders, 0)).toBe(
+      data.orders.filter((o) => o.region === 'eu' && o.date >= s.daily[0].date).length,
+    )
+  })
+
+  it('lets each breakdown ignore its own filter', () => {
+    expect(s.revenueByRegion).toHaveLength(5)
+    expect(s.channelMix.reduce((sum, c) => sum + c.orders, 0)).toBe(s.kpis.orders.current)
+    const web = db.summary({ period: '12m', channel: 'web' })
+    expect(web.channelMix.reduce((sum, c) => sum + c.orders, 0)).toBe(inPeriod.length)
+  })
+})
+
+describe('summary drivers', () => {
+  const s = db.summary({ period: '12m' })
+  const change = s.kpis.revenue.current - s.kpis.revenue.previous!
+
+  it('splits the change by region and by channel without losing any of it', () => {
+    const sum = (list: { current: number; previous: number }[]) =>
+      list.reduce((total, d) => total + d.current - d.previous, 0)
+    expect(sum(s.drivers!.region)).toBeCloseTo(change, 0)
+    expect(sum(s.drivers!.channel)).toBeCloseTo(change, 0)
+  })
+
+  it('splits the change into volume and price', () => {
+    expect(s.drivers!.volume + s.drivers!.price).toBeCloseTo(change, 1)
+    expect(s.drivers!.volume).toBeGreaterThan(0)
+  })
+
+  it('has no drivers without a previous period', () => {
+    expect(db.summary({ period: '24m' }).drivers).toBeNull()
+  })
+})
+
+describe('summary forecast', () => {
+  it('forecasts the buckets after the data, with a range around each value', () => {
+    const cases = [
+      ['30d', 7, '2026-12-01', '2026-12-07'],
+      ['13w', 4, '2026-12-01', '2026-12-28'],
+      ['12m', 3, '2026-12-01', '2027-02-28'],
+    ] as const
+    for (const [period, length, first, last] of cases) {
+      const { forecast } = db.summary({ period })
+      expect(forecast).toHaveLength(length)
+      expect(forecast[0].date).toBe(first)
+      expect(forecast.at(-1)!.end).toBe(last)
+      for (const f of forecast) expect(f.low <= f.value && f.value <= f.high).toBe(true)
+    }
+  })
+
+  it('compares each bucket with the same bucket a year earlier', () => {
+    const { revenueSeries } = db.summary({ period: '24m' })
+    // The data starts on 2024-12-01: the first year has nothing to compare with.
+    expect(revenueSeries.slice(0, 12).every((p) => p.expected === null)).toBe(true)
+    expect(revenueSeries.slice(12).every((p) => p.expected! > 0)).toBe(true)
+  })
+
+  it('flags unusual buckets only from the series', () => {
+    const s = db.summary({ period: '30d' })
+    const dates = new Set(s.revenueSeries.map((p) => p.date))
+    for (const a of s.anomalies) {
+      expect(dates.has(a.date)).toBe(true)
+      expect(a.change).toBeCloseTo(a.actual / a.expected - 1, 6)
+    }
+  })
+
+  it('leaves the model out when there are too few orders per bucket', () => {
+    const s = db.summary({ period: '30d', channel: 'mobile' })
+    expect(s.thinData).toBe(true)
+    expect(s.forecast).toEqual([])
+    expect(s.anomalies).toEqual([])
+    expect(s.revenueSeries.every((p) => p.expected === null)).toBe(true)
   })
 })
