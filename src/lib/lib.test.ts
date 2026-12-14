@@ -49,5 +49,7 @@ describe('i18n', () => {
     expect(portuguese.fmt.currency(1234.5)).toMatch(/^US\$\s1\.234,50$/)
     expect(english.fmt.change(0.123)).toBe('+12.3%')
     expect(portuguese.fmt.date('2026-11-30')).toMatch(/30 de nov\.? de 2026/)
+    expect(english.fmt.month('2025-12-01')).toBe('Dec 25')
+    expect(portuguese.fmt.month('2025-12-01')).toBe('dez/25')
   })
 })

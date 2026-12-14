@@ -67,7 +67,8 @@ export function createI18n(locale: Locale) {
         from === to
           ? date.format(toDate(from))
           : `${(from.slice(0, 4) === to.slice(0, 4) ? day : date).format(toDate(from))} – ${date.format(toDate(to))}`,
-      month: (iso: string) => month.format(toDate(iso)),
+      // "dez. de 25" crowds an axis; "dez/25" is the usual short form in Portuguese.
+      month: (iso: string) => month.format(toDate(iso)).replace('. de ', '/'),
       monthYear: (iso: string) => monthYear.format(toDate(iso)),
       /** "3 days ago", "5 months ago": counted from the last day of data, the demo's "today". */
       ago: (iso: string) => {
