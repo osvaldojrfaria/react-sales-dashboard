@@ -21,6 +21,10 @@ export type SortDir = 'asc' | 'desc'
 export const PERIODS = ['30d', '13w', '12m', '24m'] as const
 export type Period = (typeof PERIODS)[number]
 
+/** What the period is compared with: the same length just before it, or the same dates a year earlier. */
+export const COMPARES = ['previous', 'year'] as const
+export type Compare = (typeof COMPARES)[number]
+
 export interface Product {
   id: string
   name: string
@@ -188,7 +192,9 @@ export interface DayActivity {
 }
 
 export interface Summary {
-  period: Period
+  /** A preset, or 'custom' for any from–to range. */
+  period: Period | 'custom'
+  compare: Compare
   from: string
   to: string
   granularity: Granularity

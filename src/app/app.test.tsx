@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
+import { parseOrderQuery } from '../api/query'
 import { renderApp } from '../test/render'
 import { dataset, db, server } from '../test/server'
 
@@ -80,6 +81,44 @@ describe('overview', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument()
   })
 
+  it('shows any date range and compares it with the same period last year', async () => {
+    const { user, search } = renderApp('/?period=12m')
+    await screen.findByRole('heading', { level: 1, name: /in the last 12 months$/ })
+    await user.click(screen.getByRole('button', { name: 'Custom' }))
+    const panel = screen.getByRole('form', { name: 'Custom range' })
+    expect(within(panel).getByLabelText('From')).toHaveFocus()
+    fireEvent.change(within(panel).getByLabelText('From'), { target: { value: '2026-05-31' } })
+    fireEvent.change(within(panel).getByLabelText('To'), { target: { value: '2026-03-01' } })
+    await user.click(within(panel).getByRole('button', { name: 'Apply' }))
+    // Dates typed the wrong way round are swapped, and the panel closes.
+    expect([search().get('from'), search().get('to')]).toEqual(['2026-03-01', '2026-05-31'])
+    expect(screen.queryByRole('form', { name: 'Custom range' })).not.toBeInTheDocument()
+    const s = db.summary({ period: 'custom', from: '2026-03-01', to: '2026-05-31' })
+    expect(await screen.findByRole('heading', { level: 1, name: /from .+ to .+2026$/ })).toBeInTheDocument()
+    expect(
+      await screen.findByText(new RegExp(`^${s.kpis.orders.current.toLocaleString('en-US')} orders`)),
+    ).toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Compare with'), 'year')
+    expect(search().get('compare')).toBe('year')
+    expect(await screen.findAllByText('vs same period last year')).toHaveLength(3)
+    expect(screen.getByRole('heading', { level: 1, name: /year over year$/ })).toBeInTheDocument()
+
+    // A preset drops the custom range but keeps the comparison.
+    await user.click(screen.getByRole('button', { name: 'Last 13 weeks' }))
+    expect(search().get('from')).toBeNull()
+    expect(search().get('compare')).toBe('year')
+  })
+
+  it('states the total, not an infinite change, after a period without sales', async () => {
+    renderApp('/?from=2026-02-10&to=2026-02-10&region=mea&channel=marketplace')
+    const title = await screen.findByRole('heading', { level: 1, name: /in revenue on Feb 10, 2026$/ })
+    expect(title).not.toHaveTextContent('∞')
+    expect(screen.getByText(/^1 order at .+ compared with Feb 9, 2026\.$/)).toBeInTheDocument()
+    expect(screen.getByText('No earlier revenue to compare with.')).toBeInTheDocument()
+    expect(screen.getAllByText('Was 0').length).toBeGreaterThan(0)
+  })
+
   it('explains the change with a revenue bridge and highlights', async () => {
     const { user } = renderApp('/?period=12m')
     const s = db.summary({ period: '12m' })
@@ -124,7 +163,7 @@ describe('overview', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: /in revenue in the last 24 months$/ }),
     ).toBeInTheDocument()
-    expect(screen.queryByText('Previous period')).not.toBeInTheDocument()
+    expect(document.querySelector('.legend')).not.toBeInTheDocument()
   })
 
   it('shows an error with a retry that works', async () => {
@@ -156,6 +195,19 @@ describe('orders', () => {
       status: 'cancelled',
     }).total
     expect(screen.getByText(`${total} orders`)).toBeInTheDocument()
+  })
+
+  it('sets the dates from a shortcut, and shows when they match none', async () => {
+    const { user, search } = renderApp('/orders')
+    const period = await screen.findByLabelText('Period')
+    await user.selectOptions(period, '30d')
+    expect([search().get('from'), search().get('to')]).toEqual(['2026-11-01', '2026-11-30'])
+    expect(period).toHaveValue('30d')
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-05' } })
+    expect(period).toHaveValue('custom')
+    await user.selectOptions(period, '')
+    expect(search().get('from')).toBeNull()
+    expect(search().get('to')).toBeNull()
   })
 
   it('searches after the user stops typing', async () => {
@@ -391,6 +443,48 @@ describe('app shell', () => {
     await user.type(screen.getByRole('combobox', { name: /Search pages/ }), customer.name)
     await user.click(await screen.findByRole('option', { name: new RegExp(`^${customer.name}`) }))
     expect(router.state.location.pathname).toBe(`/customers/${customer.id}`)
+  })
+
+  it('answers a question typed in the palette and opens the answer', async () => {
+    const { user, router, search } = renderApp('/')
+    await screen.findByRole('heading', { level: 1 })
+    await user.keyboard('{Control>}k{/Control}')
+    await user.type(
+      await screen.findByRole('combobox', { name: /Search pages/ }),
+      'cancelled orders in Europe last quarter',
+    )
+    const expected = db.listOrders({
+      ...parseOrderQuery(new URLSearchParams()),
+      status: 'cancelled',
+      region: 'eu',
+      from: '2026-07-01',
+      to: '2026-09-30',
+    }).total
+    const option = await screen.findByRole('option', { name: /^Orders · Europe · Cancelled · / })
+    await waitFor(() => expect(option).toHaveTextContent(`${expected} orders`))
+    expect(option).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Enter}')
+    expect(router.state.location.pathname).toBe('/orders')
+    expect(Object.fromEntries(search())).toEqual({
+      status: 'cancelled',
+      region: 'eu',
+      from: '2026-07-01',
+      to: '2026-09-30',
+    })
+  })
+
+  it('suggests questions that fill in the search', async () => {
+    const { user } = renderApp('/')
+    await screen.findByRole('heading', { level: 1 })
+    await user.keyboard('{Control>}k{/Control}')
+    const input = await screen.findByRole('combobox', { name: /Search pages/ })
+    await user.click(screen.getByRole('option', { name: 'business customers at risk' }))
+    expect(input).toHaveValue('business customers at risk')
+    expect(input).toHaveFocus()
+    expect(await screen.findByRole('option', { name: /^Customers · Business · At risk/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
   })
 
   it('runs palette actions from the keyboard', async () => {

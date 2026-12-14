@@ -1,11 +1,12 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useMutation } from '@tanstack/react-query'
 import { Download, X } from 'lucide-react'
-import { useMemo } from 'react'
+import { createContext, use, useMemo, useState } from 'react'
 import { Link, Outlet, useLocation, useParams } from 'react-router'
 import { api } from '../../api/client'
-import { DATA_END } from '../../api/meta'
+import { DATA_END, PERIOD_START } from '../../api/meta'
 import { parseOrderQuery } from '../../api/query'
-import { useOrders } from '../../api/queries'
+import { useOrders, orderQuery } from '../../api/queries'
 import { CHANNELS, ORDER_STATUSES, REGIONS, type OrderRow } from '../../api/types'
 import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { Avatar } from '../../components/Avatar'
@@ -23,24 +24,50 @@ import { useI18n } from '../../i18n/context'
 import { downloadText } from '../../lib/download'
 import { useUrlParams } from '../../lib/useUrlParams'
 import { useToast } from '../../toast/context'
+import { addDays } from '../../lib/dates'
+import { canTransition } from '../../lib/motion'
 
 const column = columnHelper<OrderRow>()
+
+/** Date shortcuts of the toolbar; each one ends on the last day of the data. */
+const DATE_SHORTCUTS = [
+  ['7d', addDays(DATA_END, -6)],
+  ['30d', PERIOD_START['30d']],
+  ['13w', PERIOD_START['13w']],
+] as const
 
 /** Keeps the list filters in the URL when the detail panel opens. */
 function OrderLink({ id }: { id: string }) {
   const { search } = useLocation()
   return (
-    <Link className="mono" to={{ pathname: `/orders/${id}`, search }}>
+    <Link className="mono" to={{ pathname: `/orders/${id}`, search }} viewTransition={canTransition}>
       {id}
     </Link>
   )
 }
 
+/**
+ * The order whose total flies into the detail panel and back. A context, not a column dependency:
+ * new column definitions would remount every cell, including the link being clicked.
+ */
+const MorphContext = createContext<string | undefined>(undefined)
+
+function Total({ id, value }: { id: string; value: string }) {
+  const morph = use(MorphContext) === id
+  return <span style={morph ? { viewTransitionName: 'order-total' } : undefined}>{value}</span>
+}
+
 export default function OrdersPage() {
   const { t, fmt } = useI18n()
+  const client = useQueryClient()
   const { params, update, clear } = useUrlParams()
   const { search } = useLocation()
   const { orderId } = useParams()
+  // The order whose total flies into the detail panel and back: the last one pointed at or opened.
+  // Only that row names its total, and only while the panel is closed, so every name is unique.
+  const [morphId, setMorphId] = useState(orderId)
+  if (orderId && orderId !== morphId) setMorphId(orderId)
+  const morphTo = orderId ? undefined : morphId
   const query = parseOrderQuery(params)
   const { data, isPending, isError, isPlaceholderData, refetch } = useOrders(query)
   const notify = useToast()
@@ -55,6 +82,12 @@ export default function OrdersPage() {
   })
   const filtered = Boolean(query.q || query.status || query.region || query.channel || query.from || query.to)
   const stats = data?.stats
+
+  // The shortcut that matches the dates in the URL, if any.
+  const shortcut =
+    query.from || query.to
+      ? (DATE_SHORTCUTS.find(([, from]) => query.from === from && query.to === DATA_END)?.[0] ?? 'custom')
+      : ''
 
   const columns = useMemo<Columns<OrderRow>>(
     () => [
@@ -109,7 +142,7 @@ export default function OrdersPage() {
       }),
       column.accessor('total', {
         header: t('col.total'),
-        cell: (c) => fmt.currency(c.getValue()),
+        cell: (c) => <Total id={c.row.original.id} value={fmt.currency(c.getValue())} />,
         meta: { numeric: true, className: 'c-total' },
       }),
     ],
@@ -232,6 +265,20 @@ export default function OrdersPage() {
           options={[['', t('filter.allChannels')], ...CHANNELS.map((c) => [c, t(`channel.${c}`)] as const)]}
           onChange={(channel) => update({ channel })}
         />
+        <FilterPill
+          label={t('period.label')}
+          value={shortcut}
+          options={[
+            ['', t('period.any')],
+            ...DATE_SHORTCUTS.map(([key]) => [key, t(`period.${key}`)] as const),
+            ...(shortcut === 'custom' ? [['custom', t('period.custom')] as const] : []),
+          ]}
+          onChange={(key) => {
+            if (key === 'custom') return
+            const from = DATE_SHORTCUTS.find(([k]) => k === key)?.[1]
+            update({ from, to: from && DATA_END })
+          }}
+        />
         <span className={`filter-pill date-pill${query.from || query.to ? ' is-active' : ''}`}>
           <label htmlFor="from">{t('filter.from')}</label>
           <input
@@ -266,18 +313,24 @@ export default function OrdersPage() {
         <EmptyState />
       ) : (
         <>
-          <DataTable
-            caption={t('orders.caption')}
-            columns={columns}
-            data={data.items}
-            getRowId={(row) => row.id}
-            sort={{ id: query.sort, desc: query.dir === 'desc' }}
-            onSort={(sort, desc) => update({ sort, dir: desc ? 'desc' : 'asc' })}
-            busy={isPlaceholderData}
-            rowLink={(row) => ({ pathname: `/orders/${row.id}`, search })}
-            activeRowId={orderId}
-            className="cards-on-phone"
-          />
+          <MorphContext value={morphTo}>
+            <DataTable
+              onRowIntent={(row) => {
+                void client.prefetchQuery(orderQuery(row.id))
+                if (!orderId) setMorphId(row.id)
+              }}
+              caption={t('orders.caption')}
+              columns={columns}
+              data={data.items}
+              getRowId={(row) => row.id}
+              sort={{ id: query.sort, desc: query.dir === 'desc' }}
+              onSort={(sort, desc) => update({ sort, dir: desc ? 'desc' : 'asc' })}
+              busy={isPlaceholderData}
+              rowLink={(row) => ({ pathname: `/orders/${row.id}`, search })}
+              activeRowId={orderId}
+              className="cards-on-phone"
+            />
+          </MorphContext>
           <Pager
             page={data.page}
             size={data.size}

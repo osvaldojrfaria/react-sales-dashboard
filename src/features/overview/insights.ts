@@ -60,12 +60,7 @@ export function insights({ t, fmt }: Pick<I18n, 't' | 'fmt'>, s: Summary): Insig
       kind: 'anomaly',
       tone: tone(odd.change),
       text: t('insight.anomaly', {
-        when:
-          s.granularity === 'month'
-            ? fmt.monthYear(point.date)
-            : point.date === point.end
-              ? fmt.date(point.date)
-              : `${fmt.day(point.date)} – ${fmt.date(point.end)}`,
+        when: s.granularity === 'month' ? fmt.monthYear(point.date) : fmt.range(point.date, point.end),
         change: fmt.change(odd.change),
         expected: fmt.compactCurrency(odd.expected),
       }),

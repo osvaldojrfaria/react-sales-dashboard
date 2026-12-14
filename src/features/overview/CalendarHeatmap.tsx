@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router'
 import type { DayActivity } from '../../api/types'
 import { useI18n } from '../../i18n/context'
+import { canTransition } from '../../lib/motion'
 
 const CELL = 13
 const STEP = 16
@@ -105,7 +106,7 @@ export function CalendarHeatmap({
               className={`heat-cell heat-${level(d.orders)}${hovered === i ? ' is-active' : ''}`}
               style={{ '--c': Math.floor(i / 7) } as CSSProperties}
               onMouseEnter={() => setHovered(i)}
-              onClick={() => void navigate(linkFor(d.date))}
+              onClick={() => void navigate(linkFor(d.date), { viewTransition: canTransition })}
             />
           ))}
         </svg>

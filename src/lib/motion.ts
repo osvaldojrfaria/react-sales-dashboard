@@ -14,6 +14,13 @@ export function useMediaQuery(query: string, fallback = false): boolean {
   )
 }
 
+/**
+ * Whether page changes can animate with the View Transitions API. Links and navigations pass it
+ * to React Router; without the API (Firefox before 144, tests) navigation simply happens at once.
+ */
+export const canTransition =
+  typeof document !== 'undefined' && typeof document.startViewTransition === 'function'
+
 /** True when the system asks for less motion, or when there is no way to tell. */
 export const usePrefersReducedMotion = (): boolean => useMediaQuery('(prefers-reduced-motion: reduce)', true)
 
@@ -33,7 +40,8 @@ export function useCountUp(value: number, duration = 900): number {
     const start = performance.now()
     const origin = from.current
     let frame = requestAnimationFrame(function step(now) {
-      const progress = Math.min(1, (now - start) / duration)
+      // The frame's timestamp can be a little older than `start`: clamp, or the first frame dips below zero.
+      const progress = Math.min(1, Math.max(0, (now - start) / duration))
       const next = origin + (value - origin) * easeOut(progress)
       from.current = next
       setShown(next)

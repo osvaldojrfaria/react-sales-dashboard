@@ -11,9 +11,11 @@ interface Props {
   trend: number[]
   /** For cancellations, going up is bad news. */
   higherIsBetter?: boolean
+  /** What the change is measured against; "vs previous period" by default. */
+  versus?: string
 }
 
-export function KpiCard({ label, kpi, format, trend, higherIsBetter = true }: Props) {
+export function KpiCard({ label, kpi, format, trend, higherIsBetter = true, versus }: Props) {
   const { t, fmt } = useI18n()
   const change = kpi.previous ? (kpi.current - kpi.previous) / kpi.previous : null
   const tone = !change ? 'neutral' : change > 0 === higherIsBetter ? 'good' : 'bad'
@@ -27,14 +29,16 @@ export function KpiCard({ label, kpi, format, trend, higherIsBetter = true }: Pr
       </p>
       <p className="kpi-foot">
         {change === null ? (
-          <span className="chip neutral">{t('kpi.noPrevious')}</span>
+          <span className="chip neutral">
+            {kpi.previous === null ? t('kpi.noPrevious') : t('kpi.wasZero', { value: format(0) })}
+          </span>
         ) : (
           <>
             <span className={`chip ${tone}`}>
               <Arrow size={16} aria-hidden />
               {fmt.change(change)}
             </span>
-            <span className="muted">{t('kpi.vsPrevious')}</span>
+            <span className="muted">{versus ?? t('kpi.vsPrevious')}</span>
           </>
         )}
       </p>

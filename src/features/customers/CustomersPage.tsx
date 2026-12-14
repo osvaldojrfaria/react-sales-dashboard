@@ -1,8 +1,9 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { X } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { parseCustomerQuery } from '../../api/query'
-import { useCustomers } from '../../api/queries'
+import { useCustomers, customerQuery } from '../../api/queries'
 import { ACTIVITIES, REGIONS, SEGMENTS, type CustomerRow } from '../../api/types'
 import { ActivityBadge } from '../../components/ActivityBadge'
 import { AnimatedNumber } from '../../components/AnimatedNumber'
@@ -16,6 +17,7 @@ import { EmptyState, ErrorState, Loading } from '../../components/States'
 import { columnHelper, type Columns } from '../../components/table'
 import { useI18n } from '../../i18n/context'
 import { useUrlParams } from '../../lib/useUrlParams'
+import { canTransition } from '../../lib/motion'
 
 const column = columnHelper<CustomerRow>()
 const ACTIVITY_COLOR = {
@@ -47,6 +49,7 @@ function Deciles({ deciles }: { deciles: number[] }) {
 }
 
 export default function CustomersPage() {
+  const client = useQueryClient()
   const { t, fmt } = useI18n()
   const { params, update, clear } = useUrlParams()
   const query = parseCustomerQuery(params)
@@ -61,9 +64,13 @@ export default function CustomersPage() {
         header: t('col.name'),
         cell: (c) => (
           <span className="person">
-            <Avatar id={c.row.original.id} name={c.row.original.name} />
+            <Avatar id={c.row.original.id} name={c.row.original.name} morph />
             <span className="cell-stack">
-              <Link to={`/customers/${c.row.original.id}`}>{c.row.original.name}</Link>
+              <Link to={`/customers/${c.row.original.id}`} viewTransition={canTransition}>
+                <span className="morph-name" style={{ viewTransitionName: `name-${c.row.original.id}` }}>
+                  {c.row.original.name}
+                </span>
+              </Link>
               <span className="muted">{c.row.original.email}</span>
             </span>
           </span>
@@ -235,6 +242,7 @@ export default function CustomersPage() {
       ) : (
         <>
           <DataTable
+            onRowIntent={(row) => void client.prefetchQuery(customerQuery(row.id))}
             caption={t('customers.caption')}
             columns={columns}
             data={data.items}

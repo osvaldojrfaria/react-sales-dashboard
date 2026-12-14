@@ -50,7 +50,13 @@ function bridge(s: Summary, dimension: Dimension, t: Translate): Step[] {
           .sort((a, b) => b.delta - a.delta)
   let level = previous
   return [
-    { key: 'previous', label: t('drivers.previous'), from: 0, to: previous, kind: 'total' },
+    {
+      key: 'previous',
+      label: t(s.compare === 'year' ? 'compare.yearShort' : 'drivers.previous'),
+      from: 0,
+      to: previous,
+      kind: 'total',
+    },
     ...deltas.map(({ key, label, delta }): Step => {
       const from = level
       level += delta
@@ -137,7 +143,11 @@ export function Drivers({ summary }: { summary: Summary }) {
       <div className="card-head">
         <div>
           <h2 id="drivers-title">{t('drivers.title')}</h2>
-          <p className="chart-hint">{summary.drivers ? t('drivers.hint') : t('drivers.noPrevious')}</p>
+          <p className="chart-hint">
+            {summary.drivers
+              ? t(summary.compare === 'year' ? 'drivers.hintYear' : 'drivers.hint')
+              : t('drivers.noPrevious')}
+          </p>
         </div>
         {summary.drivers && (
           <div className="segmented small" role="group" aria-label={t('drivers.by')}>

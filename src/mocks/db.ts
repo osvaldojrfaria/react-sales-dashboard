@@ -1,9 +1,10 @@
-import type { CustomerQuery, OrderQuery, OverviewQuery } from '../api/query'
+import { DEFAULT_PERIOD, type CustomerQuery, type OrderQuery, type OverviewQuery } from '../api/query'
 import { ACTIVITIES, CHANNELS, EVENTS, ORDER_STATUSES, REGIONS } from '../api/types'
 import type {
   Activity,
   Anomaly,
   Category,
+  Compare,
   CustomerPage,
   OrderDetail,
   OrderPage,
@@ -22,11 +23,11 @@ import type {
   OrderRow,
   OrderStatus,
   Page,
-  Period,
   SeriesPoint,
   SortDir,
   Summary,
 } from '../api/types'
+import { PERIOD_START } from '../api/meta'
 import { toCsv } from '../lib/csv'
 import { addDays, addMonths, daysBetween } from '../lib/dates'
 import { DATA_END, DATA_START, money, type Dataset } from './generate'
@@ -34,18 +35,35 @@ import { DATA_END, DATA_START, money, type Dataset } from './generate'
 /** In-memory "database": what a real API would do with SQL, done with arrays. */
 export type Db = ReturnType<typeof createDb>
 
-const PERIOD_START: Record<Period, string> = {
-  '30d': addDays(DATA_END, -29),
-  '13w': addDays(DATA_END, -90), // 13 full weeks, so no partial bucket at the end
-  '12m': addDays(addMonths(DATA_END, -12), 1),
-  '24m': addDays(addMonths(DATA_END, -24), 1),
-}
+/** Bucket size by length of the range: days up to ~6 weeks, weeks up to ~6 months, then months. */
+const granularityFor = (days: number): Granularity => (days <= 45 ? 'day' : days <= 190 ? 'week' : 'month')
 
-const GRANULARITY: Record<Period, Granularity> = {
-  '30d': 'day',
-  '13w': 'week',
-  '12m': 'month',
-  '24m': 'month',
+const clampDate = (date: string) => (date < DATA_START ? DATA_START : date > DATA_END ? DATA_END : date)
+
+/**
+ * Moves a bucket to the period it is compared with. A year back is 12 calendar months for months
+ * and 52 weeks for days and weeks, so Mondays meet Mondays. The previous period is the same span
+ * just before: whole months shift by months, anything else by its length in days.
+ */
+function comparisonShift(from: string, to: string, granularity: Granularity, compare: Compare) {
+  const byMonths = (months: number) => (date: string, end: string) => ({
+    date: addMonths(date, months),
+    end: addDays(addMonths(addDays(end, 1), months), -1),
+  })
+  const byDays = (days: number) => (date: string, end: string) => ({
+    date: addDays(date, days),
+    end: addDays(end, days),
+  })
+  if (compare === 'year') return granularity === 'month' ? byMonths(-12) : byDays(-364)
+  if (granularity === 'month' && from.endsWith('-01') && addDays(to, 1).endsWith('-01')) {
+    const months =
+      (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+      Number(to.slice(5, 7)) -
+      Number(from.slice(5, 7)) +
+      1
+    return byMonths(-months)
+  }
+  return byDays(-(daysBetween(from, to) + 1))
 }
 
 const toRow = ({ items, ...order }: Order): OrderRow => ({ ...order, itemCount: items.length })
@@ -309,15 +327,19 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
   }
 
   return {
-    summary({ period, region, channel }: OverviewQuery): Summary {
+    summary({ period, region, channel, compare = 'previous', ...range }: OverviewQuery): Summary {
       const filters: OverviewFilters = { ...(region && { region }), ...(channel && { channel }) }
       const scoped = orders.filter((o) => matchesFilters(o, filters))
-      const from = PERIOD_START[period]
-      const to = DATA_END
-      const length = daysBetween(from, to) + 1
-      const previousFrom = addDays(from, -length)
+      // A range wholly outside the data falls back to the default period.
+      const custom =
+        period === 'custom' && range.from && range.to && range.from <= DATA_END && range.to >= DATA_START
+      const preset = period === 'custom' ? DEFAULT_PERIOD : period
+      const from = custom ? clampDate(range.from!) : PERIOD_START[preset]
+      const to = custom ? clampDate(range.to!) : DATA_END
+      const granularity = granularityFor(daysBetween(from, to) + 1)
+      const shift = comparisonShift(from, to, granularity, compare)
+      const { date: previousFrom, end: previousTo } = shift(from, to)
       const hasPrevious = previousFrom >= DATA_START
-      const previousTo = addDays(from, -1)
       const between = (list: Order[], start: string, end: string) =>
         list.filter((o) => o.date >= start && o.date <= end)
       const current = between(scoped, from, to)
@@ -326,15 +348,11 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
       const before = hasPrevious ? kpis(previous) : null
       const kpi = (key: keyof typeof now): Kpi => ({ current: now[key], previous: before?.[key] ?? null })
 
-      const granularity = GRANULARITY[period]
       const series = buckets(from, to, granularity)
-      const previousSeries = hasPrevious ? buckets(previousFrom, previousTo, granularity) : null
+      const revenueIn = revenueIndex(scoped)
       const products = new Map<string, Summary['topProducts'][number]>()
       const statuses = new Map<OrderStatus, number>(ORDER_STATUSES.map((status) => [status, 0]))
 
-      for (const order of previous) {
-        if (order.status !== 'cancelled') previousSeries!.at(order.date).revenue += order.total
-      }
       for (const order of current) {
         const point = series.at(order.date)
         point.orders++
@@ -388,25 +406,30 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         return keys.map((key, i) => ({ key, current: after[i].revenue, previous: earlier[i].revenue }))
       }
 
-      const earlier = previousSeries?.points ?? []
       const thinData = current.length / series.points.length < MIN_ORDERS_PER_BUCKET
       const model = thinData
         ? { expected: series.points.map(() => null), forecast: [], anomalies: () => [] }
-        : seasonalModel(series.points, granularity, revenueIndex(scoped))
-      const revenueSeries = series.points.map((p, i) => ({
-        ...p,
-        revenue: money(p.revenue),
-        previous: earlier[i] ? money(earlier[i].revenue) : null,
-        previousDate: earlier[i]?.date ?? null,
-        expected: model.expected[i],
-      }))
+        : seasonalModel(series.points, granularity, revenueIn)
+      // Each bucket meets the same bucket of the comparison period, read from the running totals.
+      const revenueSeries = series.points.map((p, i) => {
+        const before = shift(p.date, p.end)
+        const value = hasPrevious ? revenueIn(before.date, before.end) : null
+        return {
+          ...p,
+          revenue: money(p.revenue),
+          previous: value === null ? null : money(value),
+          previousDate: value === null ? null : before.date,
+          expected: model.expected[i],
+        }
+      })
       const validNow = current.length - Math.round(now.cancellationRate * current.length)
       const validBefore = previous.length - Math.round((before?.cancellationRate ?? 0) * previous.length)
       const volume =
         before && validBefore ? money((validNow - validBefore) * (before.revenue / validBefore)) : 0
 
       return {
-        period,
+        period: custom ? 'custom' : preset,
+        compare,
         from,
         to,
         granularity,
@@ -443,7 +466,8 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
             .map((date) => ({ key, date, bucket: series.at(date).date })),
         ).sort((a, b) => a.date.localeCompare(b.date)),
         daily: dailyActivity(scoped),
-        drivers: before
+        // A bridge needs revenue to start from.
+        drivers: before?.revenue
           ? {
               region: driversBy(REGIONS, (o) => o.region),
               channel: driversBy(CHANNELS, (o) => o.channel),
@@ -452,7 +476,8 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
             }
           : null,
         thinData,
-        forecast: model.forecast,
+        // A forecast only makes sense from the end of the data, not from the middle of the past.
+        forecast: to === DATA_END ? model.forecast : [],
         anomalies: model.anomalies(revenueSeries),
       }
     },

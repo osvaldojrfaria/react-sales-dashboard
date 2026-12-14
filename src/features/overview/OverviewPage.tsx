@@ -2,12 +2,12 @@ import { ArrowRight, SlidersHorizontal, X } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import { Link } from 'react-router'
 import { useSummary } from '../../api/queries'
-import { CHANNELS, PERIODS, REGIONS, type Summary } from '../../api/types'
+import { CHANNELS, COMPARES, PERIODS, REGIONS, type Summary } from '../../api/types'
 import { AnimatedNumber } from '../../components/AnimatedNumber'
 import { FilterPill } from '../../components/FilterPill'
 import { KpiCard } from '../../components/KpiCard'
 import { ErrorState } from '../../components/States'
-import { useI18n, type I18n } from '../../i18n/context'
+import { orderCount, useI18n, type I18n } from '../../i18n/context'
 
 // The world map (shapes + projection) is the heaviest part of the page: load it on its own.
 const RegionMap = lazy(() => import('./RegionMap'))
@@ -15,23 +15,34 @@ import { CalendarHeatmap } from './CalendarHeatmap'
 import { RegionBars, RevenueChart, StatusAndChannels, TopProducts } from './charts'
 import { Drivers } from './Drivers'
 import { ordersLink, useOverviewQuery } from './filters'
+import { RangePicker } from './RangePicker'
+import { canTransition } from '../../lib/motion'
 
 /** The page title states the finding, like a newspaper headline. */
-function headline({ t, fmt }: I18n, s: Summary) {
+function headline(i18n: I18n, s: Summary) {
+  const { t, fmt } = i18n
   const { revenue, orders, avgOrderValue } = s.kpis
-  const period = t(`phrase.${s.period}`)
-  const sub = { orders: fmt.number(orders.current), aov: fmt.currency(avgOrderValue.current) }
-  if (revenue.previous === null || s.previousFrom === null || s.previousTo === null)
-    return {
-      title: t('headline.total', { value: fmt.compactCurrency(revenue.current), period }),
-      sub: t('headline.subTotal', sub),
-    }
+  const range =
+    s.period !== 'custom'
+      ? t(`phrase.${s.period}`)
+      : s.from === s.to
+        ? t('phrase.day', { date: fmt.date(s.from) })
+        : t('phrase.custom', {
+            from: (s.from.slice(0, 4) === s.to.slice(0, 4) ? fmt.day : fmt.date)(s.from),
+            to: fmt.date(s.to),
+          })
+  const figures = { orders: orderCount(i18n, orders.current), aov: fmt.currency(avgOrderValue.current) }
+  const sub =
+    s.previousFrom === null || s.previousTo === null
+      ? t('headline.subTotal', figures)
+      : t('headline.sub', { ...figures, range: fmt.range(s.previousFrom, s.previousTo) })
+  // No earlier period, or one without sales: there is no percentage to state.
+  if (!revenue.previous)
+    return { title: t('headline.total', { value: fmt.compactCurrency(revenue.current), period: range }), sub }
+  const period = s.compare === 'year' ? t('phrase.yoy', { period: range }) : range
   const change = (revenue.current - revenue.previous) / revenue.previous
   const key = Math.abs(change) < 0.005 ? 'headline.flat' : change > 0 ? 'headline.up' : 'headline.down'
-  return {
-    title: t(key, { change: fmt.percent(Math.abs(change)), period }),
-    sub: t('headline.sub', { ...sub, prevFrom: fmt.day(s.previousFrom), prevTo: fmt.date(s.previousTo) }),
-  }
+  return { title: t(key, { change: fmt.percent(Math.abs(change)), period }), sub }
 }
 
 export default function OverviewPage() {
@@ -45,6 +56,7 @@ export default function OverviewPage() {
   const series = data?.revenueSeries ?? []
 
   const revenue = data?.kpis.revenue
+  const versus = t(data?.compare === 'year' ? 'kpi.vsYear' : 'kpi.vsPrevious')
 
   return (
     <>
@@ -53,7 +65,7 @@ export default function OverviewPage() {
         <div className="hero-top">
           <div>
             <p className="kicker">
-              {data ? `${fmt.day(data.from)} – ${fmt.date(data.to)}` : t('nav.overview')}
+              {data ? fmt.range(data.from, data.to) : t('nav.overview')}
               {data?.filters.region && (
                 <span className="kicker-tag">{t(`region.${data.filters.region}`)}</span>
               )}
@@ -82,6 +94,12 @@ export default function OverviewPage() {
                 ]}
                 onChange={(channel) => update({ channel })}
               />
+              <FilterPill
+                label={t('compare.label')}
+                value={query.compare === 'year' ? 'year' : ''}
+                options={COMPARES.map((c) => [c === 'previous' ? '' : c, t(`compare.${c}`)] as const)}
+                onChange={(compare) => update({ compare })}
+              />
               {filtered && (
                 <button
                   type="button"
@@ -93,25 +111,37 @@ export default function OverviewPage() {
                 </button>
               )}
               {data && (
-                <Link className="filter-orders" to={ordersLink(data, { from: data.from, to: data.to })}>
-                  {t('filter.viewOrders', { count: fmt.number(data.kpis.orders.current) })}
+                <Link
+                  className="filter-orders"
+                  to={ordersLink(data, { from: data.from, to: data.to })}
+                  viewTransition={canTransition}
+                >
+                  {t('filter.viewOrders', { orders: orderCount(i18n, data.kpis.orders.current) })}
                   <ArrowRight size={14} aria-hidden />
                 </Link>
               )}
             </div>
           </div>
           <div className="hero-side">
-            <div className="segmented" role="group" aria-label={t('period.label')}>
-              {PERIODS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  aria-pressed={p === period}
-                  onClick={() => update({ period: p })}
-                >
-                  {t(`period.${p}`)}
-                </button>
-              ))}
+            <div className="period-switch">
+              <div className="segmented" role="group" aria-label={t('period.label')}>
+                {PERIODS.map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={p === period}
+                    onClick={() => update({ period: p, from: undefined, to: undefined })}
+                  >
+                    {t(`period.${p}`)}
+                  </button>
+                ))}
+              </div>
+              <RangePicker
+                active={period === 'custom'}
+                from={data?.from ?? query.from ?? ''}
+                to={data?.to ?? query.to ?? ''}
+                onApply={(range) => update({ ...range, period: undefined })}
+              />
             </div>
             {revenue && (
               <div className="hero-figure">
@@ -124,7 +154,9 @@ export default function OverviewPage() {
                   <br />
                   {revenue.previous === null
                     ? t('kpi.noPrevious')
-                    : t('kpi.previousValue', { value: fmt.compactCurrency(revenue.previous) })}
+                    : t(data.compare === 'year' ? 'kpi.yearValue' : 'kpi.previousValue', {
+                        value: fmt.compactCurrency(revenue.previous),
+                      })}
                 </p>
               </div>
             )}
@@ -154,12 +186,14 @@ export default function OverviewPage() {
               kpi={data.kpis.orders}
               format={fmt.number}
               trend={series.map((p) => p.orders)}
+              versus={versus}
             />
             <KpiCard
               label={t('kpi.avgOrderValue')}
               kpi={data.kpis.avgOrderValue}
               format={fmt.currency}
               trend={series.map((p) => (p.orders > p.cancelled ? p.revenue / (p.orders - p.cancelled) : 0))}
+              versus={versus}
             />
             <KpiCard
               label={t('kpi.cancellationRate')}
@@ -167,6 +201,7 @@ export default function OverviewPage() {
               format={fmt.percent}
               higherIsBetter={false}
               trend={series.map((p) => (p.orders ? p.cancelled / p.orders : 0))}
+              versus={versus}
             />
           </section>
 

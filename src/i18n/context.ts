@@ -51,15 +51,22 @@ export function createI18n(locale: Locale) {
     t,
     fmt: {
       currency: (n: number) => currency.format(n),
-      compactCurrency: (n: number) => compact.format(n),
+      // Below a thousand there is nothing to shorten: whole units, not "$325.9".
+      compactCurrency: (n: number) => compact.format(Math.abs(n) < 1000 ? Math.round(n) : n),
       // A true minus sign: lines never break between it and the amount.
-      signedCompact: (n: number) => signedCompact.format(n).replace('-', '\u2212'),
+      signedCompact: (n: number) =>
+        signedCompact.format(Math.abs(n) < 1000 ? Math.round(n) : n).replace('-', '\u2212'),
       number: (n: number) => number.format(n),
       decimal: (n: number) => decimal.format(n),
       percent: (n: number) => percent.format(n),
       change: (n: number) => signedPercent.format(n),
       date: (iso: string) => date.format(toDate(iso)),
       day: (iso: string) => day.format(toDate(iso)),
+      /** One date for a single day; the first year only when the range crosses years. */
+      range: (from: string, to: string) =>
+        from === to
+          ? date.format(toDate(from))
+          : `${(from.slice(0, 4) === to.slice(0, 4) ? day : date).format(toDate(from))} – ${date.format(toDate(to))}`,
       month: (iso: string) => month.format(toDate(iso)),
       monthYear: (iso: string) => monthYear.format(toDate(iso)),
       /** "3 days ago", "5 months ago": counted from the last day of data, the demo's "today". */
@@ -74,6 +81,10 @@ export function createI18n(locale: Locale) {
     },
   }
 }
+
+/** "1 order", "2,897 orders". */
+export const orderCount = ({ t, fmt }: Pick<ReturnType<typeof createI18n>, 't' | 'fmt'>, n: number) =>
+  t(n === 1 ? 'count.order' : 'count.orders', { count: fmt.number(n) })
 
 export type I18n = ReturnType<typeof createI18n> & { setLocale: (locale: Locale) => void }
 

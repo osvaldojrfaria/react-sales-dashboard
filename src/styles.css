@@ -1367,7 +1367,7 @@ tfoot td {
 }
 .event-label text {
   fill: var(--event-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .tooltip-event {
@@ -1377,7 +1377,7 @@ tfoot td {
   border-radius: 999px;
   background: var(--accent-soft, rgb(224 17 95 / 10%));
   color: var(--accent-ink, #b80d4e);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 :root[data-theme='dark'] .tooltip-event {
@@ -1458,7 +1458,7 @@ tfoot td {
   align-items: center;
   gap: 10px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 .map-ramp {
@@ -1486,7 +1486,7 @@ tfoot td {
 }
 .heat-axis {
   fill: var(--ink-2);
-  font-size: 10px;
+  font-size: 12px;
 }
 .heat-cell {
   cursor: pointer;
@@ -1572,7 +1572,7 @@ tfoot td {
   align-items: center;
   gap: 4px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 .heat-key {
   width: 12px;
@@ -1670,7 +1670,7 @@ kbd {
 .palette-group {
   padding: 10px 10px 6px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
 }
 .palette-option {
@@ -1712,7 +1712,7 @@ kbd {
   padding: 10px 16px;
   border-top: 1px solid var(--border);
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: 13px;
 }
 @keyframes fade-in {
   from {
@@ -1888,7 +1888,7 @@ kbd {
   border-radius: 999px;
   background: var(--accent);
   color: #ffffff;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: 0;
   text-transform: none;
 }
@@ -2054,7 +2054,7 @@ kbd {
 }
 .forecast-row .range {
   display: block;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* Cross-filter toggles */
@@ -2141,7 +2141,7 @@ button.seg-row:hover {
 .wf-axis {
   position: relative;
   height: 260px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
 }
@@ -2250,7 +2250,7 @@ button.seg-row:hover {
 .wf-note {
   grid-column: 2;
   margin-top: 10px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-2);
 }
 @keyframes grow {
@@ -2260,7 +2260,7 @@ button.seg-row:hover {
 }
 .insights h3 {
   margin-bottom: 12px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2305,7 +2305,7 @@ button.seg-row:hover {
 }
 .insight-note {
   margin-top: 12px;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.45;
   color: var(--ink-2);
 }
@@ -2323,7 +2323,7 @@ button.seg-row:hover {
   }
   .wf-label,
   .wf-value {
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 
@@ -2338,7 +2338,7 @@ button.seg-row:hover {
   margin: 0;
   padding: 0 12px;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -2367,14 +2367,15 @@ button.seg-row:hover {
   --activity-active: #0aac23;
   --activity-atRisk: #d28e05;
   --activity-lapsed: #8a93a6;
+  --slot-1: #338ced;
   --slot-4: #9b59d0;
-  --slot-5: #c99700;
+  --slot-5: #b98b00;
 }
 :root[data-theme='dark'] {
   --activity-atRisk: #fbb315;
   --activity-lapsed: #6b7799;
   --slot-4: #b07ce8;
-  --slot-5: #e0b21c;
+  --slot-5: #bf9000;
 }
 .hero {
   --hover: rgb(255 255 255 / 8%);
@@ -2520,7 +2521,7 @@ button.seg-row:hover {
   position: absolute;
   top: 116px;
   left: 0;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -2543,7 +2544,7 @@ button.seg-row:hover {
   min-width: 0;
 }
 .decile-value {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -2566,7 +2567,7 @@ button.seg-row:hover {
   background: var(--series-1);
 }
 .decile-label {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-2);
   white-space: nowrap;
 }
@@ -2612,6 +2613,7 @@ button.seg-row:hover {
 }
 .with-icon {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: 6px;
 }
@@ -2685,7 +2687,7 @@ tbody tr.is-active td:first-child {
   border-radius: 50%;
   background: var(--av-bg);
   color: var(--av-ink);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -2963,13 +2965,13 @@ tbody tr.is-active td:first-child {
     display: none;
   }
   .decile-value {
-    font-size: 10px;
+    font-size: 12px;
   }
   .deciles li:not(.is-top) .decile-value {
     visibility: hidden;
   }
   .month-tick {
-    font-size: 10px;
+    font-size: 12px;
   }
   .month-tick.is-minor {
     display: none;
@@ -3078,9 +3080,13 @@ tbody tr.is-active td:first-child {
     order: 3;
     flex-basis: 100%;
   }
+  .cards-on-phone .c-channel svg {
+    display: none;
+  }
   .cards-on-phone :is(.c-total, .c-spent) {
     order: 5;
     margin-left: auto;
+    padding-left: 10px;
     font-size: 16px;
     font-weight: 700;
   }
@@ -3109,4 +3115,229 @@ tbody tr.is-active td:first-child {
 .hero-top > .badge {
   justify-self: start;
   align-self: start;
+}
+
+/* Round 6: custom range, comparison, drag to zoom */
+.period-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.range-picker {
+  position: relative;
+}
+/* The open range panel hangs over the chart, which comes later in the document. */
+.hero > .hero-top {
+  position: relative;
+  z-index: 3;
+}
+.range-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-weight: 600;
+  cursor: pointer;
+}
+.range-toggle:hover {
+  color: var(--ink);
+}
+.hero .range-toggle {
+  background: rgb(255 255 255 / 8%);
+  color: #c3cde6;
+}
+.hero .range-toggle:hover {
+  color: #ffffff;
+}
+.hero .range-toggle.is-active {
+  background: #ffffff;
+  color: #0b1f4b;
+}
+.range-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  gap: 14px;
+  width: min(340px, calc(100vw - 40px));
+  padding: 18px;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 16px;
+  background: #112c66;
+  box-shadow: 0 20px 48px rgb(0 0 0 / 38%);
+  text-align: left;
+}
+.range-title {
+  font-weight: 700;
+}
+.range-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.range-panel .field {
+  color: var(--ink-2);
+}
+.range-panel input {
+  border-color: rgb(255 255 255 / 24%);
+  background: rgb(255 255 255 / 8%);
+  color: #ffffff;
+  color-scheme: dark;
+  font-size: 14px;
+}
+.range-panel input:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+.range-hint {
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.chart-plot {
+  /* Dragging across the chart selects a range, not text. */
+  user-select: none;
+}
+/* Laptops: the period controls take their own row above the chart, so the headline keeps its width. */
+@media (min-width: 1101px) and (max-width: 1600px) {
+  .hero-side {
+    display: contents;
+  }
+  .hero-figure {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .period-switch {
+    grid-area: 2 / 1 / auto / -1;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 720px) {
+  .period-switch {
+    display: grid;
+    justify-content: stretch;
+  }
+  .range-toggle {
+    justify-content: center;
+    width: 100%;
+    min-height: 44px;
+  }
+  /* In the page flow on phones: no overflow to the side, nothing on top of it. */
+  .range-panel {
+    position: static;
+    width: auto;
+    margin-top: 8px;
+  }
+}
+/* The answer of "ask your data": the question read back, then the figure on its own line. */
+.palette-option.is-answer {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  padding: 10px 10px 10px 40px;
+  position: relative;
+}
+.palette-option.is-answer svg {
+  position: absolute;
+  left: 11px;
+  top: 12px;
+  color: var(--accent-text, var(--accent));
+}
+.palette-option.is-answer .palette-label {
+  flex: 1 1 100%;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.palette-option.is-answer .palette-detail {
+  margin-left: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: normal;
+}
+
+/* Page transitions (View Transitions API): a quick cross-fade, the header card morphs from page
+   to page, and a customer's avatar and name, or an order's total, fly to their detail. */
+.hero {
+  view-transition-name: hero;
+}
+.sidenav {
+  view-transition-name: sidenav;
+}
+.topbar {
+  view-transition-name: topbar;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(*) {
+  animation-duration: 340ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* The header card changes height: keep its old and new content pinned to the top, uncropped. */
+::view-transition-old(hero),
+::view-transition-new(hero) {
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+}
+.morph-name {
+  display: inline-block;
+}
+/* The detail panel is its own layer, so it stays above the header card while it slides in. */
+.drawer-backdrop {
+  view-transition-name: drawer;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* The header row stays in view under the top bar. `clip` keeps the rounded corners without
+   turning the wrapper into a scroll container, which would hold the header inside it. */
+@media (min-width: 1200px) {
+  .table-wrap.has-sticky-head {
+    overflow: clip;
+  }
+  .has-sticky-head thead th {
+    position: sticky;
+    top: 64px;
+    z-index: 2;
+    box-shadow: 0 1px 0 var(--border);
+  }
+}
+
+/* Phones: every control is at least 44px tall. Links inside text and table rows are exempt. */
+@media (max-width: 720px) {
+  .button,
+  .icon-button,
+  .brand,
+  .search-button,
+  .sort-button,
+  .seg-row,
+  .segmented button,
+  .filter-clear,
+  .filter-orders,
+  .back-link,
+  select,
+  .filter-pill select,
+  input,
+  .date-pill input,
+  .search-field input,
+  .segmented.small button,
+  .cards-on-phone thead .sort-button {
+    min-height: 44px;
+  }
+  .icon-button {
+    min-width: 44px;
+  }
 }

@@ -3,6 +3,7 @@ import { flexRender, useTable, type RowData, type SortingState } from '@tanstack
 import type { MouseEvent } from 'react'
 import { useNavigate, type To } from 'react-router'
 import { features, type Columns } from './table'
+import { canTransition } from '../lib/motion'
 
 interface Props<T extends RowData> {
   caption: string
@@ -15,6 +16,8 @@ interface Props<T extends RowData> {
   busy?: boolean
   /** Clicking anywhere on a row opens this (a mouse shortcut: each row also has a real link). */
   rowLink?: (row: T) => To
+  /** Called when the pointer rests on a row: a chance to prefetch what its link will show. */
+  onRowIntent?: (row: T) => void
   /** The row shown in the open detail panel. */
   activeRowId?: string
   className?: string
@@ -32,6 +35,7 @@ export function DataTable<T extends RowData>({
   onSort,
   busy,
   rowLink,
+  onRowIntent,
   activeRowId,
   className,
 }: Props<T>) {
@@ -39,7 +43,7 @@ export function DataTable<T extends RowData>({
   const open = (row: T) => (event: MouseEvent) => {
     // Let links, buttons and text selection do their own thing.
     if ((event.target as HTMLElement).closest('a, button') || getSelection()?.toString()) return
-    void navigate(rowLink!(row))
+    void navigate(rowLink!(row), { viewTransition: canTransition })
   }
   const sorting: SortingState = sort ? [sort] : []
   const table = useTable({
@@ -59,7 +63,7 @@ export function DataTable<T extends RowData>({
 
   return (
     <div
-      className={`table-wrap${className ? ` ${className}` : ''}`}
+      className={`table-wrap has-sticky-head${className ? ` ${className}` : ''}`}
       role="region"
       aria-label={caption}
       tabIndex={0}
@@ -114,6 +118,8 @@ export function DataTable<T extends RowData>({
                 undefined
               }
               onClick={rowLink && open(row.original)}
+              onPointerEnter={onRowIntent && (() => onRowIntent(row.original))}
+              onFocus={onRowIntent && (() => onRowIntent(row.original))}
             >
               {row.getAllCells().map((cell) => (
                 <td key={cell.id} className={cellClass(cell.column.columnDef.meta)}>

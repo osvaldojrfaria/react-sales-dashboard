@@ -17,4 +17,7 @@ export function addMonths(iso: string, months: number): string {
 }
 
 export const isIsoDate = (value: string): boolean =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(toDate(value).getTime())
+  // The round trip rejects days that do not exist, such as February 31.
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  !Number.isNaN(toDate(value).getTime()) &&
+  toIso(toDate(value)) === value

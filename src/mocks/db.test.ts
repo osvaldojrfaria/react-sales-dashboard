@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseCustomerQuery, parseOrderQuery } from '../api/query'
+import { parseCustomerQuery, parseOrderQuery, parseOverviewQuery } from '../api/query'
 import { createDb } from './db'
 import { generateDataset } from './generate'
 
@@ -305,5 +305,79 @@ describe('customer list figures', () => {
     expect(detail.categories.map((c) => c.revenue)).toEqual(
       detail.categories.map((c) => c.revenue).toSorted((a, b) => b - a),
     )
+  })
+})
+
+describe('summary for any range', () => {
+  const summary = (params: string) => db.summary(parseOverviewQuery(new URLSearchParams(params)))
+
+  it('reads a custom range from the URL, in either order, over the preset', () => {
+    expect(parseOverviewQuery(new URLSearchParams('period=12m&from=2026-05-31&to=2026-03-01'))).toMatchObject(
+      {
+        period: 'custom',
+        from: '2026-03-01',
+        to: '2026-05-31',
+      },
+    )
+    expect(parseOverviewQuery(new URLSearchParams('period=12m&from=2026-03-01')).period).toBe('12m')
+    expect(parseOverviewQuery(new URLSearchParams('compare=nope')).compare).toBeUndefined()
+  })
+
+  it('picks the bucket size from the length of the range', () => {
+    expect(summary('from=2026-03-01&to=2026-03-20').granularity).toBe('day')
+    expect(summary('from=2026-03-01&to=2026-05-31').granularity).toBe('week')
+    expect(summary('from=2025-06-01&to=2026-03-31').granularity).toBe('month')
+  })
+
+  it('counts exactly the orders inside the range', () => {
+    const s = summary('from=2026-03-01&to=2026-05-31')
+    const inside = data.orders.filter((o) => o.date >= '2026-03-01' && o.date <= '2026-05-31')
+    expect(s.kpis.orders.current).toBe(inside.length)
+    expect(s.from).toBe('2026-03-01')
+    expect(s.revenueSeries.at(-1)!.end).toBe('2026-05-31')
+  })
+
+  it('compares with the same span just before, whole months by months', () => {
+    const s = summary('from=2026-03-01&to=2026-05-31&compare=previous')
+    expect([s.previousFrom, s.previousTo]).toEqual(['2025-11-29', '2026-02-28'])
+    const months = summary('from=2025-09-01&to=2026-02-28')
+    expect(months.granularity).toBe('week')
+    const long = summary('from=2025-12-01&to=2026-08-31')
+    expect([long.previousFrom, long.previousTo]).toEqual(['2025-03-01', '2025-11-30'])
+  })
+
+  it('compares with the same weekdays a year earlier, bucket by bucket', () => {
+    const s = summary('period=13w&compare=year')
+    expect(s.compare).toBe('year')
+    expect(s.previousFrom).toBe('2025-09-02')
+    for (const p of s.revenueSeries)
+      expect(p.previousDate).toBe(new Date(Date.parse(p.date) - 364 * 864e5).toISOString().slice(0, 10))
+    const sum = s.revenueSeries.reduce((a, p) => a + p.previous!, 0)
+    expect(sum).toBeCloseTo(s.kpis.revenue.previous!, 0)
+  })
+
+  it('compares calendar months a year earlier', () => {
+    const s = summary('from=2026-01-01&to=2026-11-30&compare=year')
+    expect([s.previousFrom, s.previousTo]).toEqual(['2025-01-01', '2025-11-30'])
+    expect(s.revenueSeries[1].previousDate).toBe('2025-02-01')
+  })
+
+  it('forecasts only from the end of the data, and clamps dates to it', () => {
+    expect(summary('from=2026-03-01&to=2026-05-31').forecast).toEqual([])
+    expect(summary('from=2026-03-01&to=2026-11-30').forecast.length).toBeGreaterThan(0)
+    const clamped = summary('from=2020-01-01&to=2030-01-01')
+    expect([clamped.from, clamped.to]).toEqual(['2024-12-01', '2026-11-30'])
+    expect(clamped.previousFrom).toBeNull()
+  })
+
+  it('ignores days that do not exist and ranges outside the data', () => {
+    expect(parseOverviewQuery(new URLSearchParams('from=2026-02-31&to=2026-03-05')).period).toBe('13w')
+    expect(summary('from=2030-01-01&to=2030-02-01')).toMatchObject({ period: '13w', to: '2026-11-30' })
+  })
+
+  it('has no bridge when the earlier period sold nothing', () => {
+    const s = summary('from=2026-02-10&to=2026-02-10&region=mea&channel=marketplace')
+    expect(s.kpis.revenue.previous).toBe(0)
+    expect(s.drivers).toBeNull()
   })
 })

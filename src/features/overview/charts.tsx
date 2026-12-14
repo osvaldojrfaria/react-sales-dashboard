@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   Area,
@@ -17,7 +18,7 @@ import { CHANNELS, type Channel, type Summary } from '../../api/types'
 import { CATEGORY_ICON, STATUS_ICON } from '../../components/icons'
 import { SegmentMix } from '../../components/SegmentMix'
 import { useI18n } from '../../i18n/context'
-import { useMediaQuery, usePrefersReducedMotion } from '../../lib/motion'
+import { canTransition, useMediaQuery, usePrefersReducedMotion } from '../../lib/motion'
 import { ordersLink, useOverviewQuery } from './filters'
 
 const AXIS = { fill: 'var(--ink-2)', fontSize: 12 }
@@ -84,6 +85,20 @@ export function RevenueChart({ summary }: { summary: Summary }) {
   const tick = summary.granularity === 'month' ? fmt.month : fmt.day
   const peak = actual.reduce((best, point) => (point.revenue > best.revenue ? point : best), actual[0])
   const hasPrevious = summary.previousFrom !== null
+  const baseline = t(summary.compare === 'year' ? 'compare.year' : 'chart.previousPeriod')
+  // Dragging across the chart selects a range to zoom into (a mouse shortcut for the date fields).
+  const { update } = useOverviewQuery()
+  const [drag, setDrag] = useState<{ start: number; end: number } | null>(null)
+  const dragged = useRef(false)
+  const indexOf = (state: { activeIndex?: unknown; activeTooltipIndex?: unknown } | null) => {
+    // Number(null) is 0: without a point under the pointer there is no index.
+    const index = Number(state?.activeTooltipIndex ?? state?.activeIndex ?? NaN)
+    return Number.isInteger(index) && index >= 0 ? Math.min(index, actual.length - 1) : null
+  }
+  const selection = drag && {
+    first: actual[Math.min(drag.start, drag.end)],
+    last: actual[Math.max(drag.start, drag.end)],
+  }
   // Keep the peak label inside the plot when the peak sits at either edge.
   const peakIndex = actual.indexOf(peak)
   const peakLabel = peakIndex >= data.length - 2 ? 'left' : peakIndex <= 1 ? 'right' : 'top'
@@ -97,8 +112,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
   function ChartTooltip({ active, payload }: TooltipContentProps) {
     const point = payload?.[0]?.payload as Row | undefined
     if (!active || !point) return null
-    const span =
-      point.date === point.end ? fmt.date(point.date) : `${fmt.day(point.date)} – ${fmt.date(point.end)}`
+    const span = fmt.range(point.date, point.end)
     const estimate = forecastAt.get(point.date)
     if (estimate)
       return (
@@ -142,7 +156,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
         {point.previous != null && (
           <p className="tooltip-row">
             <span className="key-line dashed" aria-hidden="true" />
-            {t('chart.previousPeriod')}
+            {baseline}
             <strong>{fmt.currency(point.previous)}</strong>
           </p>
         )}
@@ -171,7 +185,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
             </li>
             <li>
               <span className="key-line dashed" aria-hidden="true" />
-              {t('chart.previousPeriod')}
+              {baseline}
             </li>
             {ahead.length > 0 && (
               <li>
@@ -187,10 +201,29 @@ export function RevenueChart({ summary }: { summary: Summary }) {
           <ComposedChart
             data={data}
             margin={{ top: 28, right: 12, bottom: 0, left: 4 }}
+            onMouseDown={(state) => {
+              const index = indexOf(state)
+              dragged.current = false
+              if (index !== null) setDrag({ start: index, end: index })
+            }}
+            onMouseMove={(state) => {
+              const index = indexOf(state)
+              if (drag && index !== null && index !== drag.end) setDrag({ ...drag, end: index })
+            }}
+            onMouseUp={() => {
+              if (selection && selection.first !== selection.last) {
+                dragged.current = true
+                update({ from: selection.first.date, to: selection.last.end, period: undefined })
+              }
+              setDrag(null)
+            }}
+            onMouseLeave={() => setDrag(null)}
             onClick={(state) => {
               const point = data[Number(state?.activeIndex)]
-              if (point && !point.ahead)
-                void navigate(ordersLink(summary, { from: point.date, to: point.end }))
+              if (point && !point.ahead && !dragged.current)
+                void navigate(ordersLink(summary, { from: point.date, to: point.end }), {
+                  viewTransition: canTransition,
+                })
             }}
           >
             <defs>
@@ -312,6 +345,23 @@ export function RevenueChart({ summary }: { summary: Summary }) {
                 }
               />
             ))}
+            {selection && selection.first !== selection.last && (
+              <ReferenceArea
+                x1={selection.first.date}
+                x2={selection.last.date}
+                fill="var(--series-1)"
+                fillOpacity={0.18}
+                stroke="var(--series-1)"
+                strokeOpacity={0.7}
+                label={{
+                  value: t('range.selection', { range: fmt.range(selection.first.date, selection.last.end) }),
+                  position: 'insideTop',
+                  fill: 'var(--ink)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              />
+            )}
             <ReferenceDot
               x={peak.date}
               y={peak.revenue}
@@ -343,7 +393,7 @@ export function RevenueChart({ summary }: { summary: Summary }) {
                 </th>
                 {hasPrevious && (
                   <th scope="col" className="num">
-                    {t('chart.previousPeriod')}
+                    {baseline}
                   </th>
                 )}
                 <th scope="col" className="num">
@@ -355,7 +405,12 @@ export function RevenueChart({ summary }: { summary: Summary }) {
               {actual.map((p) => (
                 <tr key={p.date}>
                   <td>
-                    <Link to={ordersLink(summary, { from: p.date, to: p.end })}>{tick(p.date)}</Link>
+                    <Link
+                      to={ordersLink(summary, { from: p.date, to: p.end })}
+                      viewTransition={canTransition}
+                    >
+                      {tick(p.date)}
+                    </Link>
                   </td>
                   <td className="num">{fmt.currency(p.revenue)}</td>
                   {hasPrevious && (

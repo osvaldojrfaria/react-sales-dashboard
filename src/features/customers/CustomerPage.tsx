@@ -16,11 +16,12 @@ import { EmptyState, ErrorState, Loading } from '../../components/States'
 import { StatusBadge } from '../../components/StatusBadge'
 import { columnHelper, type Columns } from '../../components/table'
 import { useI18n } from '../../i18n/context'
+import { canTransition } from '../../lib/motion'
 
 const column = columnHelper<OrderRow>()
 /** Orders shown before "Show all": the history of a loyal customer runs to dozens. */
 const FIRST_ORDERS = 12
-const CATEGORY_COLOR = ['var(--series-1)', 'var(--slot-2)', 'var(--slot-3)', 'var(--slot-4)', 'var(--slot-5)']
+const CATEGORY_COLOR = ['var(--slot-1)', 'var(--slot-2)', 'var(--slot-3)', 'var(--slot-4)', 'var(--slot-5)']
 
 export default function CustomerPage() {
   const { t, fmt } = useI18n()
@@ -33,7 +34,7 @@ export default function CustomerPage() {
       column.accessor('id', {
         header: t('col.id'),
         cell: (c) => (
-          <Link className="mono" to={`/orders/${c.row.original.id}`}>
+          <Link className="mono" to={`/orders/${c.row.original.id}`} viewTransition={canTransition}>
             {c.row.original.id}
           </Link>
         ),
@@ -75,7 +76,7 @@ export default function CustomerPage() {
   return (
     <>
       <p className="back-row">
-        <Link to="/customers" className="back-link">
+        <Link to="/customers" className="back-link" viewTransition={canTransition}>
           <ArrowLeft size={16} aria-hidden />
           {t('customer.back')}
         </Link>
@@ -97,13 +98,15 @@ export default function CustomerPage() {
           <section className="hero hero-compact" aria-labelledby="customer-title">
             <div className="hero-top">
               <div className="profile">
-                <Avatar id={customer.id} name={customer.name} size="lg" />
+                <Avatar id={customer.id} name={customer.name} size="lg" morph />
                 <div>
                   <p className="kicker">
                     {t(`segment.${customer.segment}`)} · {t(`region.${customer.region}`)}
                   </p>
                   <h1 className="headline" id="customer-title">
-                    {customer.name}
+                    <span className="morph-name" style={{ viewTransitionName: `name-${customer.id}` }}>
+                      {customer.name}
+                    </span>
                   </h1>
                   <p className="hero-sub">
                     {customer.email} · {t('customer.since', { date: fmt.date(customer.since) })}

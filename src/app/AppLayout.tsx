@@ -17,6 +17,7 @@ import type { MessageKey } from '../i18n/messages'
 import { DATA_END } from '../api/meta'
 import { useTheme } from '../theme/context'
 import { CommandPalette } from './CommandPalette'
+import { canTransition } from '../lib/motion'
 
 const NAV: readonly { to: string; label: MessageKey; icon: LucideIcon }[] = [
   { to: '/', label: 'nav.overview', icon: LayoutDashboard },
@@ -34,7 +35,7 @@ const VIEWS: readonly { to: string; label: MessageKey }[] = [
 function Brand() {
   const { t } = useI18n()
   return (
-    <Link to="/" className="brand">
+    <Link to="/" className="brand" viewTransition={canTransition}>
       <span className="brand-mark" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="20" height="20">
           <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" strokeWidth="2.5" />
@@ -76,7 +77,7 @@ export default function AppLayout() {
         <ul className="nav-list">
           {NAV.map(({ to, label, icon: Icon }) => (
             <li key={to}>
-              <NavLink to={to} end={to === '/'} title={t(label)}>
+              <NavLink to={to} end={to === '/'} title={t(label)} viewTransition={canTransition}>
                 <Icon size={20} aria-hidden />
                 <span className="nav-label">{t(label)}</span>
               </NavLink>
@@ -90,7 +91,11 @@ export default function AppLayout() {
           <ul className="nav-list" aria-labelledby="views-title">
             {VIEWS.map(({ to, label }) => (
               <li key={to}>
-                <Link to={to} aria-current={pathname + search === to ? 'page' : undefined}>
+                <Link
+                  to={to}
+                  aria-current={pathname + search === to ? 'page' : undefined}
+                  viewTransition={canTransition}
+                >
                   <Bookmark size={18} aria-hidden />
                   <span className="nav-label">{t(label)}</span>
                 </Link>

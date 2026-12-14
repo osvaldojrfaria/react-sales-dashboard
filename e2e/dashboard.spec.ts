@@ -28,6 +28,50 @@ test('overview: cross-filter, revenue bridge and drill-down', async ({ page, a11
   await expect(page.getByLabel('Region', { exact: true })).toHaveValue('eu')
 })
 
+test('overview: any date range, by drag or by dates, compared with last year', async ({
+  page,
+  a11y,
+  isMobile,
+}) => {
+  await page.goto('/?period=12m')
+  await expect(page.locator('.recharts-line-curve').first()).toBeVisible()
+  if (!isMobile) {
+    // Drag across the chart to zoom in (a mouse shortcut for the date fields).
+    await page.locator('.hero .chart-plot').scrollIntoViewIfNeeded()
+    const plot = (await page.locator('.hero .chart-plot').boundingBox())!
+    await page.mouse.move(plot.x + plot.width * 0.3, plot.y + plot.height / 2)
+    await expect(page.locator('.hero .tooltip')).toBeVisible()
+    await page.mouse.down()
+    await page.mouse.move(plot.x + plot.width * 0.6, plot.y + plot.height / 2, { steps: 8 })
+    await page.mouse.up()
+    await expect(page).toHaveURL(/from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}/)
+  }
+  await page.getByRole('button', { name: 'Custom' }).click()
+  const panel = page.getByRole('form', { name: 'Custom range' })
+  await panel.getByLabel('From').fill('2026-03-01')
+  await panel.getByLabel('To').fill('2026-05-31')
+  await a11y(page)
+  await panel.getByRole('button', { name: 'Apply' }).click()
+  await expect(page).toHaveURL(/from=2026-03-01&to=2026-05-31/)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Mar 1')
+  await page.getByLabel('Compare with').selectOption('year')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('year over year')
+  await expect(page.getByText('vs same period last year').first()).toBeVisible()
+})
+
+test('ask your data: a question becomes the filtered page', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await page
+    .getByRole('combobox', { name: /Search pages/ })
+    .fill('pedidos cancelados na Europa no último trimestre')
+  await expect(page.getByRole('option', { name: /^Orders · Europe · Cancelled/ })).toContainText(/\d+ orders/)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/orders\?region=eu&status=cancelled&from=2026-07-01&to=2026-09-30/)
+  await expect(page.getByLabel('Status', { exact: true })).toHaveValue('cancelled')
+})
+
 test('orders: filter, sort, detail panel, deep link', async ({ page, a11y }) => {
   await page.goto('/orders')
   const rows = page.getByRole('table').getByRole('row')

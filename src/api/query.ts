@@ -2,12 +2,14 @@ import { isIsoDate } from '../lib/dates'
 import {
   ACTIVITIES,
   CHANNELS,
+  COMPARES,
   ORDER_STATUSES,
   PERIODS,
   REGIONS,
   SEGMENTS,
   type Activity,
   type Channel,
+  type Compare,
   type OrderStatus,
   type OverviewFilters,
   type Period,
@@ -104,12 +106,22 @@ export function parsePeriod(params: URLSearchParams): Period {
 }
 
 export interface OverviewQuery extends OverviewFilters {
-  period: Period
+  /** A preset, or 'custom' when the URL has a valid from–to range (which then wins over the preset). */
+  period: Period | 'custom'
+  from?: string
+  to?: string
+  /** Defaults to the previous period of the same length. */
+  compare?: Compare
 }
 
 export function parseOverviewQuery(params: URLSearchParams): OverviewQuery {
+  const from = date(params.get('from'))
+  const to = date(params.get('to'))
+  const custom = from && to ? (from <= to ? { from, to } : { from: to, to: from }) : null
   return {
-    period: parsePeriod(params),
+    period: custom ? 'custom' : parsePeriod(params),
+    ...custom,
+    compare: oneOf(COMPARES, params.get('compare')),
     region: oneOf(REGIONS, params.get('region')),
     channel: oneOf(CHANNELS, params.get('channel')),
   }

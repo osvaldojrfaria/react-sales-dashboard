@@ -13,6 +13,7 @@ import { ErrorState, Loading } from '../../components/States'
 import { StatusBadge } from '../../components/StatusBadge'
 import { useI18n } from '../../i18n/context'
 import { useToast } from '../../toast/context'
+import { canTransition } from '../../lib/motion'
 
 const STEP_ICON = { placed: CircleCheck, shipped: Truck, delivered: PackageCheck, cancelled: CircleX }
 
@@ -61,7 +62,7 @@ function CustomerCard({ id, name }: { id: string; name: string }) {
     <section className="mini-card" aria-label={t('col.customer')}>
       <Avatar id={id} name={name} size="lg" />
       <div>
-        <Link to={`/customers/${id}`} className="mini-card-title">
+        <Link to={`/customers/${id}`} className="mini-card-title" viewTransition={canTransition}>
           {name}
         </Link>
         <p className="muted">
@@ -84,7 +85,10 @@ export default function OrderDrawer() {
   const { search } = useLocation()
   const navigate = useNavigate()
   const notify = useToast()
-  const close = useCallback(() => void navigate({ pathname: '/orders', search }), [navigate, search])
+  const close = useCallback(
+    () => void navigate({ pathname: '/orders', search }, { viewTransition: canTransition }),
+    [navigate, search],
+  )
   const { data: order, isPending, error, refetch } = useOrder(orderId)
   // The list behind the panel is already cached: step through it without leaving the panel.
   const { data: list } = useOrders(parseOrderQuery(new URLSearchParams(search)))
@@ -108,7 +112,9 @@ export default function OrderDrawer() {
         <>
           <div className="order-head">
             <StatusBadge status={order.status} />
-            <p className="order-total">{fmt.currency(order.total)}</p>
+            <p className="order-total" style={{ viewTransitionName: 'order-total' }}>
+              {fmt.currency(order.total)}
+            </p>
             <p className="muted">
               {t('order.summary', {
                 date: fmt.date(order.date),

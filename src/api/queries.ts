@@ -1,4 +1,4 @@
-import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, QueryClient, queryOptions, useQuery } from '@tanstack/react-query'
 import { api, ApiError } from './client'
 import type { CustomerQuery, OrderQuery, OverviewQuery } from './query'
 
@@ -29,8 +29,11 @@ export const useOrders = (query: OrderQuery) =>
     placeholderData: keepPreviousData,
   })
 
-export const useOrder = (id: string) =>
-  useQuery({ queryKey: ['order', id], queryFn: ({ signal }) => api.order(id)(signal) })
+/** Shared by the hook and by prefetching on hover, so both fill the same cache entry. */
+export const orderQuery = (id: string) =>
+  queryOptions({ queryKey: ['order', id], queryFn: ({ signal }) => api.order(id)(signal) })
+
+export const useOrder = (id: string) => useQuery(orderQuery(id))
 
 export const useCustomers = (query: CustomerQuery) =>
   useQuery({
@@ -39,5 +42,7 @@ export const useCustomers = (query: CustomerQuery) =>
     placeholderData: keepPreviousData,
   })
 
-export const useCustomer = (id: string) =>
-  useQuery({ queryKey: ['customer', id], queryFn: ({ signal }) => api.customer(id)(signal) })
+export const customerQuery = (id: string) =>
+  queryOptions({ queryKey: ['customer', id], queryFn: ({ signal }) => api.customer(id)(signal) })
+
+export const useCustomer = (id: string) => useQuery(customerQuery(id))

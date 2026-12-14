@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, RouterProvider } from 'react-router'
 import { createQueryClient } from './api/queries'
 import { Providers } from './app/Providers'
-import { routes } from './app/routes'
+import { preloadPages, routes } from './app/routes'
 import '@fontsource/red-hat-display/700.css'
 import '@fontsource/red-hat-text/400.css'
 import '@fontsource/red-hat-text/500.css'
@@ -23,3 +23,5 @@ createRoot(document.getElementById('root')!).render(
     </Providers>
   </StrictMode>,
 )
+
+preloadPages()
