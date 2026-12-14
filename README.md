@@ -7,6 +7,8 @@ answers questions typed in plain English or Portuguese, and keeps every view in 
 No backend to install: the API runs in the browser (a service worker), so the app is a set of
 static files. All data is fictitious.
 
+**[Open the live demo](https://osvaldojrfaria.github.io/react-sales-dashboard/)**
+
 ![Demo: drag to zoom, compare with last year, ask a question, open an order, open a customer, dark theme, Portuguese](docs/demo.gif)
 
 ## The problem
@@ -164,7 +166,7 @@ src/
   i18n/ theme/  translations and formatting; light/dark theme
   mocks/        seeded data generator, in-memory "database", MSW handlers
 e2e/            Playwright journeys with axe
-scripts/        verify.sh, screenshots, demo GIF
+scripts/        verify.sh, publish-pages.sh, screenshots, demo GIF
 ```
 
 ## Data
