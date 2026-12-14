@@ -577,10 +577,28 @@ select {
 .hero .state-error {
   color: #ffb4b4;
 }
-.hero-skeleton {
+.skeleton.hero-skeleton {
   height: 380px;
   --skeleton: rgb(255 255 255 / 6%);
   --skeleton-shine: rgb(255 255 255 / 12%);
+}
+
+/* Same height as the figures it stands for, so the list below does not jump when they arrive. */
+.skeleton.hero-grid-skeleton {
+  height: 338px;
+  border-radius: 16px;
+  --skeleton: rgb(255 255 255 / 6%);
+  --skeleton-shine: rgb(255 255 255 / 12%);
+}
+@media (max-width: 1100px) {
+  .skeleton.hero-grid-skeleton {
+    height: 556px;
+  }
+}
+@media (max-width: 720px) {
+  .skeleton.hero-grid-skeleton {
+    height: 672px;
+  }
 }
 
 /* Overview */

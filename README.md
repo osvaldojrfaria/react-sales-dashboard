@@ -110,15 +110,27 @@ tests, in both themes, on desktop and phone.
 | Check                                                             | Command                                                     |
 | ----------------------------------------------------------------- | ----------------------------------------------------------- |
 | Formatting (Prettier), lint (oxlint), strict types (TypeScript 7) | `npm run format:check`, `npm run lint`, `npm run typecheck` |
-| 98 unit and component tests, 93% statement coverage               | `npm run test:coverage`                                     |
+| 100 unit and component tests, 93% statement coverage              | `npm run test:coverage`                                     |
 | 10 end-to-end journeys, desktop and phone, with axe               | `npm run test:e2e`                                          |
 | All of the above, a build with no warnings, and a secrets scan    | `scripts/verify.sh`                                         |
 
 `scripts/verify.sh` must pass before every push: `.githooks/pre-push` refuses a commit that did not
 pass it (enable with `git config core.hooksPath .githooks`).
 
-**Bundle (gzip).** The app shell is 132 kB of JavaScript and 12 kB of CSS. Each page is its
-own chunk: the overview, which carries the chart library, 130 kB; orders, customers and the
+**Lighthouse 13.8.** Production build served locally, median of five runs per page.
+
+| Page      | Accessibility | Best practices | SEO | Performance, desktop | Performance, phone |
+| --------- | ------------- | -------------- | --- | -------------------- | ------------------ |
+| Overview  | 100           | 100            | 100 | 94                   | 61                 |
+| Orders    | 100           | 100            | 100 | 99                   | 75                 |
+| Customers | 100           | 100            | 100 | 100                  | 77                 |
+
+The phone profile simulates a mid-range device on slow 4G. Nothing moves while a page loads (layout
+shift 0); what costs points there is start-up JavaScript, part of it the mock API generating its
+data in the browser.
+
+**Bundle (gzip).** The app shell is 129 kB of JavaScript and 12 kB of CSS. Each page is its
+own chunk: the overview, which carries the chart library, 132 kB; orders, customers and the
 detail panel 2–4 kB each, plus the 11 kB table they share; the world map 51 kB, loaded on its
 own. The mock API (MSW and the data generator, 164 kB) is a separate chunk that a real backend
 would drop.

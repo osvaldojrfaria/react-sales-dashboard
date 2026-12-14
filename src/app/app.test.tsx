@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { waitForBackend } from '../api/client'
 import { parseOrderQuery } from '../api/query'
 import { renderApp } from '../test/render'
 import { dataset, db, server } from '../test/server'
@@ -45,7 +46,8 @@ describe('overview', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('img', { name: /Line chart: revenue/ })).toBeInTheDocument()
     expect(screen.getAllByText('Previous period').length).toBeGreaterThan(0)
-    expect(screen.getByRole('heading', { name: 'Orders by status' })).toBeInTheDocument()
+    // The cards below the chart render right after the headline.
+    expect(await screen.findByRole('heading', { name: 'Orders by status' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Sales channels' })).toBeInTheDocument()
 
     // Clicking a region filters every figure on the page; the URL keeps the filter.
@@ -55,10 +57,9 @@ describe('overview', () => {
     const filtered = db.summary({ period: '12m', region: top.region })
     const orders = new Intl.NumberFormat('en-US').format(filtered.kpis.orders.current)
     expect(await screen.findByRole('link', { name: `View ${orders} orders` })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: new RegExp(`^${regionName[top.region]}`) })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    expect(
+      await screen.findByRole('button', { name: new RegExp(`^${regionName[top.region]}`), pressed: true }),
+    ).toBeInTheDocument()
     expect(screen.getByLabelText('Region')).toHaveValue(top.region)
 
     // Channels filter too, and the drill-down keeps both filters.
@@ -115,7 +116,7 @@ describe('overview', () => {
     const title = await screen.findByRole('heading', { level: 1, name: /in revenue on Feb 10, 2026$/ })
     expect(title).not.toHaveTextContent('∞')
     expect(screen.getByText(/^1 order at .+ compared with Feb 9, 2026\.$/)).toBeInTheDocument()
-    expect(screen.getByText('No earlier revenue to compare with.')).toBeInTheDocument()
+    expect(await screen.findByText('No earlier revenue to compare with.')).toBeInTheDocument()
     expect(screen.getAllByText('Was 0').length).toBeGreaterThan(0)
   })
 
@@ -504,5 +505,25 @@ describe('app shell', () => {
   it('shows a not found page', async () => {
     renderApp('/nowhere', { locale: 'pt' })
     expect(await screen.findByRole('heading', { name: 'Página não encontrada' })).toBeInTheDocument()
+  })
+})
+
+describe('start-up', () => {
+  afterEach(() => waitForBackend(Promise.resolve()))
+
+  it('renders the page while the mock API starts, then loads the data', async () => {
+    let start = () => {}
+    waitForBackend(new Promise<void>((resolve) => (start = resolve)))
+    renderApp('/orders')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Orders' })).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    start()
+    expect(await screen.findByRole('table')).toBeInTheDocument()
+  })
+
+  it('shows an error, not a blank page, when the mock API cannot start', async () => {
+    waitForBackend(Promise.reject(new Error('no service worker')))
+    renderApp('/orders')
+    expect(await screen.findByText('Could not load the data.')).toBeInTheDocument()
   })
 })

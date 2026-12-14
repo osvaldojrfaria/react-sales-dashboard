@@ -1,5 +1,5 @@
 import { ArrowRight, SlidersHorizontal, X } from 'lucide-react'
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useDeferredValue } from 'react'
 import { Link } from 'react-router'
 import { useSummary } from '../../api/queries'
 import { CHANNELS, COMPARES, PERIODS, REGIONS, type Summary } from '../../api/types'
@@ -53,10 +53,12 @@ export default function OverviewPage() {
   const filtered = Boolean(query.region || query.channel)
   const { data, isPending, isError, isPlaceholderData, refetch } = useSummary(query)
   const head = data && headline(i18n, data)
-  const series = data?.revenueSeries ?? []
+  // The headline and main chart come first; the cards below render right after, without blocking input.
+  const below = useDeferredValue(data)
+  const belowSeries = below?.revenueSeries ?? []
 
   const revenue = data?.kpis.revenue
-  const versus = t(data?.compare === 'year' ? 'kpi.vsYear' : 'kpi.vsPrevious')
+  const versus = t(below?.compare === 'year' ? 'kpi.vsYear' : 'kpi.vsPrevious')
 
   return (
     <>
@@ -175,37 +177,39 @@ export default function OverviewPage() {
         )}
       </section>
 
-      {data && (
-        <div className="overview-body" aria-busy={isPlaceholderData || undefined}>
+      {data && below && (
+        <div className="overview-body" aria-busy={isPlaceholderData || below !== data || undefined}>
           <h2 className="visually-hidden" id="kpi-title">
             {t('kpi.title')}
           </h2>
           <section className="kpis" aria-labelledby="kpi-title">
             <KpiCard
               label={t('kpi.orders')}
-              kpi={data.kpis.orders}
+              kpi={below.kpis.orders}
               format={fmt.number}
-              trend={series.map((p) => p.orders)}
+              trend={belowSeries.map((p) => p.orders)}
               versus={versus}
             />
             <KpiCard
               label={t('kpi.avgOrderValue')}
-              kpi={data.kpis.avgOrderValue}
+              kpi={below.kpis.avgOrderValue}
               format={fmt.currency}
-              trend={series.map((p) => (p.orders > p.cancelled ? p.revenue / (p.orders - p.cancelled) : 0))}
+              trend={belowSeries.map((p) =>
+                p.orders > p.cancelled ? p.revenue / (p.orders - p.cancelled) : 0,
+              )}
               versus={versus}
             />
             <KpiCard
               label={t('kpi.cancellationRate')}
-              kpi={data.kpis.cancellationRate}
+              kpi={below.kpis.cancellationRate}
               format={fmt.percent}
               higherIsBetter={false}
-              trend={series.map((p) => (p.orders ? p.cancelled / p.orders : 0))}
+              trend={belowSeries.map((p) => (p.orders ? p.cancelled / p.orders : 0))}
               versus={versus}
             />
           </section>
 
-          <Drivers summary={data} />
+          <Drivers summary={below} />
 
           <div className="bento">
             <section className="card bento-map" aria-labelledby="regions-title">
@@ -217,13 +221,13 @@ export default function OverviewPage() {
               </div>
               <div className="map-layout">
                 <Suspense fallback={<div className="skeleton map-skeleton" />}>
-                  <RegionMap summary={data} />
+                  <RegionMap summary={below} />
                 </Suspense>
-                <RegionBars summary={data} />
+                <RegionBars summary={below} />
               </div>
             </section>
             <section className="card bento-mix" aria-label={t('chart.status')}>
-              <StatusAndChannels summary={data} />
+              <StatusAndChannels summary={below} />
             </section>
             <section className="card bento-heat" aria-labelledby="heat-title">
               <div className="card-head">
@@ -231,22 +235,22 @@ export default function OverviewPage() {
                   <h2 id="heat-title">{t('heat.title')}</h2>
                   <p className="chart-hint">
                     {t('heat.range', {
-                      from: fmt.date(data.daily[0].date),
-                      to: fmt.date(data.daily[data.daily.length - 1].date),
+                      from: fmt.date(below.daily[0].date),
+                      to: fmt.date(below.daily[below.daily.length - 1].date),
                     })}
                   </p>
                 </div>
               </div>
               <CalendarHeatmap
-                days={data.daily}
-                linkFor={(date) => ordersLink(data, { from: date, to: date })}
+                days={below.daily}
+                linkFor={(date) => ordersLink(below, { from: date, to: date })}
               />
             </section>
             <section className="card bento-products" aria-labelledby="products-title">
               <div className="card-head">
                 <h2 id="products-title">{t('chart.topProducts')}</h2>
               </div>
-              <TopProducts summary={data} />
+              <TopProducts summary={below} />
             </section>
           </div>
         </div>

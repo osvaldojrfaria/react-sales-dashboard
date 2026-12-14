@@ -11,7 +11,15 @@ export class ApiError extends Error {
   }
 }
 
+let backend: Promise<unknown> = Promise.resolve()
+
+/** Requests wait for this promise: the page can render while the mock API is still starting. */
+export const waitForBackend = (ready: Promise<unknown>) => {
+  backend = ready
+}
+
 async function request(path: string, query: object = {}, signal?: AbortSignal): Promise<Response> {
+  await backend
   const url = new URL(`/api/${path}`, window.location.origin)
   url.search = toParams(query).toString()
   const response = await fetch(url, { signal, headers: { Accept: 'application/json' } })

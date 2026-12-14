@@ -18,11 +18,10 @@ const OrderDrawer = lazy(pages.order)
 const CustomersPage = lazy(pages.customers)
 const CustomerPage = lazy(pages.customer)
 
-/** Fetches the other pages' code once the browser is idle, so moving between pages never waits for it. */
+/** Fetches the other pages' code after the first page has settled, so moving between pages never waits for it. */
 export function preloadPages() {
   const load = () => Object.values(pages).forEach((page) => page().catch(() => {})) // offline: the page itself reports it
-  if ('requestIdleCallback' in window) requestIdleCallback(load, { timeout: 3000 })
-  else setTimeout(load, 1500)
+  setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(load) : load()), 3000)
 }
 
 export const routes: RouteObject[] = [

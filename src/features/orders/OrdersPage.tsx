@@ -182,6 +182,7 @@ export default function OrdersPage() {
             {exporter.isPending ? t('orders.exporting') : t('orders.export')}
           </button>
         </div>
+        {isPending && <div className="skeleton hero-grid-skeleton" aria-hidden />}
         {stats && (
           <div className="hero-grid">
             <dl className="hero-stats">
