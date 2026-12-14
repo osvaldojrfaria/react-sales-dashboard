@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/react-sales-dashboard/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Sales dashboard demo: React, TypeScript, TanStack Query and Table, Recharts, mock API."
+    />
+    <title>Orbit Supply · Sales dashboard</title>
+    <script>
+      // Theme before first paint: saved choice, else the OS setting.
+      try {
+        let theme = localStorage.getItem('theme')
+        if (theme !== 'light' && theme !== 'dark')
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+        document.documentElement.dataset.theme = theme
+      } catch {}
+    </script>
+    <script type="module" crossorigin src="/react-sales-dashboard/assets/index-CiSeivqd.js"></script>
+    <link rel="stylesheet" crossorigin href="/react-sales-dashboard/assets/index-CxPXz9ZB.css">
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

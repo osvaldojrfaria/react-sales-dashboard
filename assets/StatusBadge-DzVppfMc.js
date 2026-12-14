@@ -1,0 +1,1 @@
+import{F as e,g as t}from"./index-CiSeivqd.js";var n=e();function r({status:e}){let{t:r}=t();return(0,n.jsxs)(`span`,{className:`badge badge-${e}`,children:[(0,n.jsx)(`span`,{className:`badge-dot`,"aria-hidden":`true`}),r(`status.${e}`)]})}export{r as t};
