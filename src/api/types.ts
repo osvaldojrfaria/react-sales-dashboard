@@ -10,7 +10,12 @@ export type Channel = (typeof CHANNELS)[number]
 export const CATEGORIES = ['electronics', 'home', 'office', 'outdoor', 'apparel'] as const
 export type Category = (typeof CATEGORIES)[number]
 
-export type Segment = 'consumer' | 'business'
+export const SEGMENTS = ['consumer', 'business'] as const
+export type Segment = (typeof SEGMENTS)[number]
+
+/** How recently a customer bought: up to 90 days, up to 180 days, or longer ago (or never). */
+export const ACTIVITIES = ['active', 'atRisk', 'lapsed'] as const
+export type Activity = (typeof ACTIVITIES)[number]
 export type SortDir = 'asc' | 'desc'
 
 export const PERIODS = ['30d', '13w', '12m', '24m'] as const
@@ -39,6 +44,12 @@ export interface OrderItem {
   unitPrice: number
 }
 
+/** A step an order went through. `placed` is always first; the last step is its status. */
+export interface OrderStep {
+  step: 'placed' | 'shipped' | 'delivered' | 'cancelled'
+  date: string
+}
+
 export interface Order {
   id: string
   date: string
@@ -53,15 +64,25 @@ export interface Order {
 
 export type OrderRow = Omit<Order, 'items'> & { itemCount: number }
 
+export interface OrderDetail extends Omit<Order, 'items'> {
+  items: (OrderItem & { category: Category })[]
+  timeline: OrderStep[]
+}
+
 export interface CustomerRow extends Customer {
   orders: number
   totalSpent: number
   lastOrder: string | null
+  activity: Activity
 }
 
 export interface CustomerDetail extends CustomerRow {
   avgOrderValue: number
   history: OrderRow[]
+  /** Spend per calendar month over the whole data, oldest first. */
+  monthly: { month: string; revenue: number; orders: number }[]
+  /** Spend per product category, biggest first. */
+  categories: { category: Category; revenue: number }[]
 }
 
 export interface Page<T> {
@@ -69,6 +90,34 @@ export interface Page<T> {
   total: number
   page: number
   size: number
+}
+
+/** Figures for the whole filtered list, not just the page. */
+export interface OrderStats {
+  revenue: number
+  avgOrderValue: number
+  cancellationRate: number
+  /** Ignores the status filter, so every status can be picked. */
+  byStatus: { status: OrderStatus; orders: number }[]
+  /** Every month of data; ignores the date filter, so any month can be picked. */
+  byMonth: { month: string; orders: number; revenue: number }[]
+}
+
+export interface OrderPage extends Page<OrderRow> {
+  stats: OrderStats
+}
+
+export interface CustomerStats {
+  revenue: number
+  avgLifetimeValue: number
+  /** Share of revenue from each tenth of the customers, biggest spenders first. */
+  deciles: number[]
+  /** Ignores the activity filter, so every option shows its count. */
+  byActivity: { activity: Activity; customers: number }[]
+}
+
+export interface CustomerPage extends Page<CustomerRow> {
+  stats: CustomerStats
 }
 
 export interface Kpi {

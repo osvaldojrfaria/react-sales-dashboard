@@ -1,5 +1,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import { flexRender, useTable, type RowData, type SortingState } from '@tanstack/react-table'
+import type { MouseEvent } from 'react'
+import { useNavigate, type To } from 'react-router'
 import { features, type Columns } from './table'
 
 interface Props<T extends RowData> {
@@ -11,7 +13,15 @@ interface Props<T extends RowData> {
   sort?: { id: string; desc: boolean }
   onSort?: (id: string, desc: boolean) => void
   busy?: boolean
+  /** Clicking anywhere on a row opens this (a mouse shortcut: each row also has a real link). */
+  rowLink?: (row: T) => To
+  /** The row shown in the open detail panel. */
+  activeRowId?: string
+  className?: string
 }
+
+const cellClass = (meta?: { numeric?: boolean; className?: string }) =>
+  [meta?.numeric && 'num', meta?.className].filter(Boolean).join(' ') || undefined
 
 export function DataTable<T extends RowData>({
   caption,
@@ -21,7 +31,16 @@ export function DataTable<T extends RowData>({
   sort,
   onSort,
   busy,
+  rowLink,
+  activeRowId,
+  className,
 }: Props<T>) {
+  const navigate = useNavigate()
+  const open = (row: T) => (event: MouseEvent) => {
+    // Let links, buttons and text selection do their own thing.
+    if ((event.target as HTMLElement).closest('a, button') || getSelection()?.toString()) return
+    void navigate(rowLink!(row))
+  }
   const sorting: SortingState = sort ? [sort] : []
   const table = useTable({
     features,
@@ -39,7 +58,12 @@ export function DataTable<T extends RowData>({
   })
 
   return (
-    <div className="table-wrap" role="region" aria-label={caption} tabIndex={0}>
+    <div
+      className={`table-wrap${className ? ` ${className}` : ''}`}
+      role="region"
+      aria-label={caption}
+      tabIndex={0}
+    >
       <table aria-busy={busy || undefined}>
         <caption className="visually-hidden">{caption}</caption>
         <thead>
@@ -47,13 +71,12 @@ export function DataTable<T extends RowData>({
             <tr key={group.id}>
               {group.headers.map((header) => {
                 const sorted = header.column.getIsSorted()
-                const numeric = header.column.columnDef.meta?.numeric
                 const label = flexRender(header.column.columnDef.header, header.getContext())
                 return (
                   <th
                     key={header.id}
                     scope="col"
-                    className={numeric ? 'num' : undefined}
+                    className={cellClass(header.column.columnDef.meta)}
                     aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined}
                   >
                     {header.column.getCanSort() ? (
@@ -84,9 +107,16 @@ export function DataTable<T extends RowData>({
         </thead>
         <tbody>
           {table.getRowModel().rows.map((row) => (
-            <tr key={row.id}>
+            <tr
+              key={row.id}
+              className={
+                [rowLink && 'is-linked', row.id === activeRowId && 'is-active'].filter(Boolean).join(' ') ||
+                undefined
+              }
+              onClick={rowLink && open(row.original)}
+            >
               {row.getAllCells().map((cell) => (
-                <td key={cell.id} className={cell.column.columnDef.meta?.numeric ? 'num' : undefined}>
+                <td key={cell.id} className={cellClass(cell.column.columnDef.meta)}>
                   {flexRender(cell.column.columnDef.cell, cell.getContext())}
                 </td>
               ))}

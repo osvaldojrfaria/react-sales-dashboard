@@ -1,5 +1,6 @@
 import { createContext, use } from 'react'
-import { toDate } from '../lib/dates'
+import { DATA_END } from '../api/meta'
+import { daysBetween, toDate } from '../lib/dates'
 import { en, pt, type MessageKey } from './messages'
 
 export const LOCALES = { en: 'English', pt: 'Português' } as const
@@ -36,6 +37,7 @@ export function createI18n(locale: Locale) {
   const date = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeZone: 'UTC' })
   const day = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' })
   const month = new Intl.DateTimeFormat(tag, { month: 'short', year: '2-digit', timeZone: 'UTC' })
+  const relative = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' })
   const monthYear = new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric', timeZone: 'UTC' })
 
   const t: Translate = (key, vars = {}) =>
@@ -60,6 +62,15 @@ export function createI18n(locale: Locale) {
       day: (iso: string) => day.format(toDate(iso)),
       month: (iso: string) => month.format(toDate(iso)),
       monthYear: (iso: string) => monthYear.format(toDate(iso)),
+      /** "3 days ago", "5 months ago": counted from the last day of data, the demo's "today". */
+      ago: (iso: string) => {
+        const days = daysBetween(iso, DATA_END)
+        return days < 45
+          ? relative.format(-days, 'day')
+          : days < 548
+            ? relative.format(-Math.round(days / 30.44), 'month')
+            : relative.format(-Math.round(days / 365.25), 'year')
+      },
     },
   }
 }

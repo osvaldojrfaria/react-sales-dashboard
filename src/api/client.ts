@@ -1,5 +1,5 @@
 import { toParams, type CustomerQuery, type OrderQuery, type OverviewQuery } from './query'
-import type { CustomerDetail, CustomerRow, Order, OrderRow, Page, Summary } from './types'
+import type { CustomerDetail, CustomerPage, OrderDetail, OrderPage, Summary } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -26,9 +26,9 @@ const json =
 
 export const api = {
   summary: (query: OverviewQuery) => json<Summary>('summary', query),
-  orders: (query: OrderQuery) => json<Page<OrderRow>>('orders', query),
-  order: (id: string) => json<Order>(`orders/${encodeURIComponent(id)}`),
-  customers: (query: CustomerQuery) => json<Page<CustomerRow>>('customers', query),
+  orders: (query: OrderQuery) => json<OrderPage>('orders', query),
+  order: (id: string) => json<OrderDetail>(`orders/${encodeURIComponent(id)}`),
+  customers: (query: CustomerQuery) => json<CustomerPage>('customers', query),
   customer: (id: string) => json<CustomerDetail>(`customers/${encodeURIComponent(id)}`),
   exportOrders: ({ page: _page, size: _size, ...filters }: OrderQuery): Promise<string> =>
     request('orders/export', filters).then((r) => r.text()),

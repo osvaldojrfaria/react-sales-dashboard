@@ -9,7 +9,7 @@ import {
 /** TanStack Table v9: only the features the app uses get bundled. */
 export const features = tableFeatures({
   rowSortingFeature,
-  columnMeta: {} as { numeric?: boolean },
+  columnMeta: {} as { numeric?: boolean; className?: string },
 })
 type Features = typeof features
 

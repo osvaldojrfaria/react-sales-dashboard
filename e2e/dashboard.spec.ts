@@ -25,7 +25,7 @@ test('overview: cross-filter, revenue bridge and drill-down', async ({ page, a11
 
   await page.getByRole('link', { name: /^View \d+ orders/ }).click()
   await expect(page).toHaveURL(/\/orders\?from=2025-12-01&to=2026-11-30&region=eu/)
-  await expect(page.getByLabel('Region')).toHaveValue('eu')
+  await expect(page.getByLabel('Region', { exact: true })).toHaveValue('eu')
 })
 
 test('orders: filter, sort, detail panel, deep link', async ({ page, a11y }) => {
@@ -45,7 +45,7 @@ test('orders: filter, sort, detail panel, deep link', async ({ page, a11y }) => 
   const firstId = (await rows.nth(1).getByRole('link').textContent()) ?? ''
   await rows.nth(1).getByRole('link').click()
   const dialog = page.getByRole('dialog', { name: `Order ${firstId}` })
-  await expect(dialog.getByText('Cancelled')).toBeVisible()
+  await expect(dialog.getByText('Cancelled', { exact: true })).toBeVisible()
   await a11y(page)
 
   // The URL alone rebuilds the screen: filters, sort and the open order.

@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router'
 import {
   Area,
@@ -16,6 +15,7 @@ import {
 } from 'recharts'
 import { CHANNELS, type Channel, type Summary } from '../../api/types'
 import { CATEGORY_ICON, STATUS_ICON } from '../../components/icons'
+import { SegmentMix } from '../../components/SegmentMix'
 import { useI18n } from '../../i18n/context'
 import { useMediaQuery, usePrefersReducedMotion } from '../../lib/motion'
 import { ordersLink, useOverviewQuery } from './filters'
@@ -412,74 +412,6 @@ export function RegionBars({ summary }: { summary: Summary }) {
         </li>
       ))}
     </ul>
-  )
-}
-
-interface Segment {
-  key: string
-  label: string
-  value: number
-  color: string
-  icon?: ReactNode
-}
-
-/** One whole split into parts: a segmented bar plus a labelled legend (never color alone). */
-function SegmentMix({
-  title,
-  segments,
-  selected,
-  onSelect,
-}: {
-  title: string
-  segments: Segment[]
-  selected?: string
-  onSelect?: (key: string) => void
-}) {
-  const { fmt } = useI18n()
-  const total = segments.reduce((sum, s) => sum + s.value, 0) || 1
-  return (
-    <div className={`mix${selected ? ' has-selection' : ''}`}>
-      <h3>{title}</h3>
-      <div className="segbar" aria-hidden="true">
-        {segments.map((s) => (
-          <span
-            key={s.key}
-            className={s.key === selected ? 'is-selected' : undefined}
-            style={{ flexGrow: s.value, background: s.color }}
-          />
-        ))}
-      </div>
-      <ul className="seg-legend">
-        {segments.map((s) => {
-          const content = (
-            <>
-              <span style={{ color: s.color, display: 'inline-flex' }}>
-                {s.icon ?? <span className="badge-dot" style={{ background: s.color }} />}
-              </span>
-              <span>{s.label}</span>
-              <span className="seg-value">{fmt.number(s.value)}</span>
-              <span className="seg-share">{fmt.percent(s.value / total)}</span>
-            </>
-          )
-          return (
-            <li key={s.key}>
-              {onSelect ? (
-                <button
-                  type="button"
-                  className="seg-row"
-                  aria-pressed={s.key === selected}
-                  onClick={() => onSelect(s.key)}
-                >
-                  {content}
-                </button>
-              ) : (
-                <span className="seg-row">{content}</span>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-    </div>
   )
 }
 

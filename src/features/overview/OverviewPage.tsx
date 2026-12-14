@@ -1,9 +1,10 @@
 import { ArrowRight, SlidersHorizontal, X } from 'lucide-react'
-import { lazy, Suspense, useId } from 'react'
+import { lazy, Suspense } from 'react'
 import { Link } from 'react-router'
 import { useSummary } from '../../api/queries'
 import { CHANNELS, PERIODS, REGIONS, type Summary } from '../../api/types'
 import { AnimatedNumber } from '../../components/AnimatedNumber'
+import { FilterPill } from '../../components/FilterPill'
 import { KpiCard } from '../../components/KpiCard'
 import { ErrorState } from '../../components/States'
 import { useI18n, type I18n } from '../../i18n/context'
@@ -14,28 +15,6 @@ import { CalendarHeatmap } from './CalendarHeatmap'
 import { RegionBars, RevenueChart, StatusAndChannels, TopProducts } from './charts'
 import { Drivers } from './Drivers'
 import { ordersLink, useOverviewQuery } from './filters'
-
-/** A compact select that reads as a pill: "Region  All ▾". */
-function FilterPill(props: {
-  label: string
-  value: string
-  options: readonly (readonly [string, string])[]
-  onChange: (value: string) => void
-}) {
-  const id = useId()
-  return (
-    <span className={`filter-pill${props.value ? ' is-active' : ''}`}>
-      <label htmlFor={id}>{props.label}</label>
-      <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
-        {props.options.map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </span>
-  )
-}
 
 /** The page title states the finding, like a newspaper headline. */
 function headline({ t, fmt }: I18n, s: Summary) {

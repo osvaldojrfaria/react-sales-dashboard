@@ -226,3 +226,84 @@ describe('summary forecast', () => {
     expect(s.revenueSeries.every((p) => p.expected === null)).toBe(true)
   })
 })
+
+describe('order list figures', () => {
+  const base = { page: 1, size: 25, sort: 'date', dir: 'desc', q: '' } as const
+
+  it('sums the whole filtered list, not just the page', () => {
+    const page = db.listOrders({ ...base, region: 'eu' })
+    const eu = data.orders.filter((o) => o.region === 'eu')
+    const valid = eu.filter((o) => o.status !== 'cancelled')
+    expect(page.stats.revenue).toBeCloseTo(
+      valid.reduce((sum, o) => sum + o.total, 0),
+      1,
+    )
+    expect(page.stats.cancellationRate).toBeCloseTo((eu.length - valid.length) / eu.length, 6)
+  })
+
+  it('counts every status and every month, whatever the status and dates chosen', () => {
+    const { stats, total } = db.listOrders({
+      ...base,
+      status: 'cancelled',
+      from: '2026-03-01',
+      to: '2026-03-31',
+    })
+    expect(stats.byStatus.reduce((sum, s) => sum + s.orders, 0)).toBe(
+      data.orders.filter((o) => o.date >= '2026-03-01' && o.date <= '2026-03-31').length,
+    )
+    expect(stats.byStatus.find((s) => s.status === 'cancelled')!.orders).toBe(total)
+    expect(stats.byMonth).toHaveLength(24)
+    expect(stats.byMonth.reduce((sum, m) => sum + m.orders, 0)).toBe(
+      data.orders.filter((o) => o.status === 'cancelled').length,
+    )
+  })
+
+  it('gives each order the steps its status implies, in date order and within the data', () => {
+    for (const status of ['processing', 'shipped', 'delivered', 'cancelled'] as const) {
+      const order = data.orders.find((o) => o.status === status)!
+      const { timeline } = db.getOrder(order.id)!
+      expect(timeline[0]).toEqual({ step: 'placed', date: order.date })
+      expect(timeline.map((s) => s.step)).toEqual(
+        {
+          processing: ['placed'],
+          shipped: ['placed', 'shipped'],
+          delivered: ['placed', 'shipped', 'delivered'],
+          cancelled: ['placed', 'cancelled'],
+        }[status],
+      )
+      const dates = timeline.map((s) => s.date)
+      expect(dates).toEqual(dates.toSorted())
+      expect(dates.at(-1)! <= '2026-11-30').toBe(true)
+    }
+  })
+})
+
+describe('customer list figures', () => {
+  const base = { page: 1, size: 25, sort: 'totalSpent', dir: 'desc', q: '' } as const
+
+  it('sorts customers by how recently they bought', () => {
+    const { stats, total } = db.listCustomers({ ...base, region: 'eu' })
+    expect(stats.byActivity.reduce((sum, a) => sum + a.customers, 0)).toBe(total)
+    const lapsed = db.listCustomers({ ...base, region: 'eu', activity: 'lapsed' })
+    expect(lapsed.total).toBe(stats.byActivity.find((a) => a.activity === 'lapsed')!.customers)
+    expect(lapsed.items.every((c) => c.lastOrder === null || c.lastOrder < '2026-06-03')).toBe(true)
+  })
+
+  it('splits revenue into tenths of customers, biggest spenders first', () => {
+    const { deciles } = db.listCustomers(base).stats
+    expect(deciles).toHaveLength(10)
+    expect(deciles.reduce((sum, d) => sum + d, 0)).toBeCloseTo(1, 6)
+    expect(deciles).toEqual(deciles.toSorted((a, b) => b - a))
+  })
+
+  it('gives a customer their spend per month and per category', () => {
+    const top = db.listCustomers(base).items[0]
+    const detail = db.getCustomer(top.id)!
+    expect(detail.monthly).toHaveLength(24)
+    expect(detail.monthly.reduce((sum, m) => sum + m.revenue, 0)).toBeCloseTo(top.totalSpent, 1)
+    expect(detail.monthly.reduce((sum, m) => sum + m.orders, 0)).toBe(top.orders)
+    expect(detail.categories.map((c) => c.revenue)).toEqual(
+      detail.categories.map((c) => c.revenue).toSorted((a, b) => b - a),
+    )
+  })
+})

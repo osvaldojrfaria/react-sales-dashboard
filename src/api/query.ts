@@ -1,14 +1,18 @@
 import { isIsoDate } from '../lib/dates'
 import {
+  ACTIVITIES,
   CHANNELS,
   ORDER_STATUSES,
   PERIODS,
   REGIONS,
+  SEGMENTS,
+  type Activity,
   type Channel,
   type OrderStatus,
   type OverviewFilters,
   type Period,
   type Region,
+  type Segment,
   type SortDir,
 } from './types'
 
@@ -40,7 +44,10 @@ export interface OrderQuery extends ListQuery<OrderSortKey> {
   to?: string
 }
 
-export type CustomerQuery = ListQuery<CustomerSortKey>
+export interface CustomerQuery extends ListQuery<CustomerSortKey> {
+  segment?: Segment
+  activity?: Activity
+}
 
 export const DEFAULT_PERIOD: Period = '13w'
 
@@ -85,7 +92,11 @@ export function parseOrderQuery(params: URLSearchParams): OrderQuery {
 }
 
 export function parseCustomerQuery(params: URLSearchParams): CustomerQuery {
-  return listQuery(params, CUSTOMER_SORT_KEYS, 'totalSpent', 'desc')
+  return {
+    ...listQuery(params, CUSTOMER_SORT_KEYS, 'totalSpent', 'desc'),
+    segment: oneOf(SEGMENTS, params.get('segment')),
+    activity: oneOf(ACTIVITIES, params.get('activity')),
+  }
 }
 
 export function parsePeriod(params: URLSearchParams): Period {

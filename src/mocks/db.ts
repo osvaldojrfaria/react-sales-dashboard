@@ -1,7 +1,14 @@
 import type { CustomerQuery, OrderQuery, OverviewQuery } from '../api/query'
-import { CHANNELS, EVENTS, ORDER_STATUSES, REGIONS } from '../api/types'
+import { ACTIVITIES, CHANNELS, EVENTS, ORDER_STATUSES, REGIONS } from '../api/types'
 import type {
+  Activity,
   Anomaly,
+  Category,
+  CustomerPage,
+  OrderDetail,
+  OrderPage,
+  OrderStats,
+  OrderStep,
   CustomerDetail,
   Driver,
   ForecastPoint,
@@ -220,34 +227,85 @@ function seasonalModel(
   }
 }
 
+/** Active: bought in the last 90 days. At risk: 91–180 days. Lapsed: longer, or never. */
+function activityOf(lastOrder: string | null): Activity {
+  const days = lastOrder ? daysBetween(lastOrder, DATA_END) : Infinity
+  return days <= 90 ? 'active' : days <= 180 ? 'atRisk' : 'lapsed'
+}
+
+/**
+ * The steps an order went through. Shipping and delivery dates are derived from the order id,
+ * so they never change between visits, and stay within the age the status implies.
+ */
+function timelineOf(order: Order): OrderStep[] {
+  const seed = [...order.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0)
+  const at = (days: number) => {
+    const date = addDays(order.date, days)
+    return date > DATA_END ? DATA_END : date
+  }
+  const steps: OrderStep[] = [{ step: 'placed', date: order.date }]
+  if (order.status === 'cancelled') return [...steps, { step: 'cancelled', date: at(seed % 2) }]
+  const shipped = 1 + (seed % 2)
+  if (order.status !== 'processing') steps.push({ step: 'shipped', date: at(shipped) })
+  if (order.status === 'delivered') steps.push({ step: 'delivered', date: at(shipped + 2 + (seed % 3)) })
+  return steps
+}
+
 export function createDb({ orders, customers, products: catalog }: Dataset) {
   const productById = new Map(catalog.map((p) => [p.id, p]))
   const orderById = new Map(orders.map((o) => [o.id, o]))
   const ordersByCustomer = Map.groupBy(orders, (o) => o.customerId)
   const customerRows: CustomerRow[] = customers.map((customer) => {
     const history = ordersByCustomer.get(customer.id) ?? []
+    const lastOrder = history.at(-1)?.date ?? null
     return {
       ...customer,
       orders: history.length,
       totalSpent: kpis(history).revenue,
-      lastOrder: history.at(-1)?.date ?? null,
+      lastOrder,
+      activity: activityOf(lastOrder),
     }
   })
   const customerById = new Map(customerRows.map((c) => [c.id, c]))
 
+  /** Whether an order passes the list filters; `skip` leaves one filter out (for its own breakdown). */
+  function matchOrder(o: Order, query: OrderQuery, needle: string, skip?: 'status' | 'dates') {
+    return (
+      (skip === 'status' || !query.status || o.status === query.status) &&
+      (!query.region || o.region === query.region) &&
+      (!query.channel || o.channel === query.channel) &&
+      (skip === 'dates' || ((!query.from || o.date >= query.from) && (!query.to || o.date <= query.to))) &&
+      matches(needle, o.id, o.customerName)
+    )
+  }
+
   function filterOrders(query: OrderQuery): Order[] {
     const needle = query.q.toLowerCase()
-    return orders
-      .filter(
-        (o) =>
-          (!query.status || o.status === query.status) &&
-          (!query.region || o.region === query.region) &&
-          (!query.channel || o.channel === query.channel) &&
-          (!query.from || o.date >= query.from) &&
-          (!query.to || o.date <= query.to) &&
-          matches(needle, o.id, o.customerName),
-      )
-      .sort(compare(query.sort, query.dir, 'id'))
+    return orders.filter((o) => matchOrder(o, query, needle)).sort(compare(query.sort, query.dir, 'id'))
+  }
+
+  function orderStats(query: OrderQuery, list: Order[]): OrderStats {
+    const needle = query.q.toLowerCase()
+    const totals = kpis(list)
+    const statuses = new Map<OrderStatus, number>(ORDER_STATUSES.map((status) => [status, 0]))
+    const months = new Map<string, { month: string; orders: number; revenue: number }>()
+    for (let month = `${DATA_START.slice(0, 7)}-01`; month <= DATA_END; month = addMonths(month, 1))
+      months.set(month.slice(0, 7), { month, orders: 0, revenue: 0 })
+    for (const o of orders) {
+      if (matchOrder(o, query, needle, 'status')) statuses.set(o.status, statuses.get(o.status)! + 1)
+      if (matchOrder(o, query, needle, 'dates')) {
+        const month = months.get(o.date.slice(0, 7))!
+        month.orders++
+        if (o.status !== 'cancelled') month.revenue += o.total
+      }
+    }
+    return {
+      revenue: totals.revenue,
+      avgOrderValue: totals.avgOrderValue,
+      cancellationRate: totals.cancellationRate,
+      byStatus: [...statuses].map(([status, count]) => ({ status, orders: count })),
+      byMonth: [...months.values()].map((m) => ({ ...m, revenue: money(m.revenue) })),
+    }
   }
 
   return {
@@ -399,8 +457,10 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
       }
     },
 
-    listOrders: (query: OrderQuery): Page<OrderRow> =>
-      paginate(filterOrders(query).map(toRow), query.page, query.size),
+    listOrders(query: OrderQuery): OrderPage {
+      const list = filterOrders(query)
+      return { ...paginate(list.map(toRow), query.page, query.size), stats: orderStats(query, list) }
+    },
 
     exportOrders: (query: OrderQuery): string =>
       toCsv(
@@ -417,22 +477,84 @@ export function createDb({ orders, customers, products: catalog }: Dataset) {
         ]),
       ),
 
-    getOrder: (id: string): Order | undefined => orderById.get(id),
+    getOrder(id: string): OrderDetail | undefined {
+      const order = orderById.get(id)
+      return (
+        order && {
+          ...order,
+          items: order.items.map((item) => ({
+            ...item,
+            category: productById.get(item.productId)!.category,
+          })),
+          timeline: timelineOf(order),
+        }
+      )
+    },
 
-    listCustomers(query: CustomerQuery): Page<CustomerRow> {
+    listCustomers(query: CustomerQuery): CustomerPage {
       const needle = query.q.toLowerCase()
-      const rows = customerRows
-        .filter((c) => (!query.region || c.region === query.region) && matches(needle, c.name, c.email))
+      const base = customerRows.filter(
+        (c) =>
+          (!query.region || c.region === query.region) &&
+          (!query.segment || c.segment === query.segment) &&
+          matches(needle, c.name, c.email),
+      )
+      const rows = base
+        .filter((c) => !query.activity || c.activity === query.activity)
         .sort(compare(query.sort, query.dir, 'id'))
-      return paginate(rows, query.page, query.size)
+      const revenue = rows.reduce((sum, c) => sum + c.totalSpent, 0)
+      // Spend per tenth of the customers, biggest spenders first: how concentrated revenue is.
+      const bySpend = rows.map((c) => c.totalSpent).toSorted((a, b) => b - a)
+      const deciles = Array.from({ length: 10 }, (_, i) => {
+        const slice = bySpend.slice(
+          Math.floor((i * bySpend.length) / 10),
+          Math.floor(((i + 1) * bySpend.length) / 10),
+        )
+        return revenue ? slice.reduce((sum, v) => sum + v, 0) / revenue : 0
+      })
+      return {
+        ...paginate(rows, query.page, query.size),
+        stats: {
+          revenue: money(revenue),
+          avgLifetimeValue: rows.length ? money(revenue / rows.length) : 0,
+          deciles,
+          byActivity: ACTIVITIES.map((activity) => ({
+            activity,
+            customers: base.filter((c) => c.activity === activity).length,
+          })),
+        },
+      }
     },
 
     getCustomer(id: string): CustomerDetail | undefined {
       const customer = customerById.get(id)
       if (!customer) return undefined
-      const history = (ordersByCustomer.get(id) ?? []).map(toRow).reverse()
+      const placed = ordersByCustomer.get(id) ?? []
+      const history = placed.map(toRow).reverse()
       const valid = history.filter((o) => o.status !== 'cancelled').length
-      return { ...customer, avgOrderValue: valid ? money(customer.totalSpent / valid) : 0, history }
+      const months = new Map<string, { month: string; revenue: number; orders: number }>()
+      for (let month = `${DATA_START.slice(0, 7)}-01`; month <= DATA_END; month = addMonths(month, 1))
+        months.set(month.slice(0, 7), { month, revenue: 0, orders: 0 })
+      const categories = new Map<Category, number>()
+      for (const order of placed) {
+        const month = months.get(order.date.slice(0, 7))!
+        month.orders++
+        if (order.status === 'cancelled') continue
+        month.revenue += order.total
+        for (const item of order.items) {
+          const category = productById.get(item.productId)!.category
+          categories.set(category, (categories.get(category) ?? 0) + item.quantity * item.unitPrice)
+        }
+      }
+      return {
+        ...customer,
+        avgOrderValue: valid ? money(customer.totalSpent / valid) : 0,
+        history,
+        monthly: [...months.values()].map((m) => ({ ...m, revenue: money(m.revenue) })),
+        categories: [...categories]
+          .map(([category, revenue]) => ({ category, revenue: money(revenue) }))
+          .sort((a, b) => b.revenue - a.revenue),
+      }
     },
   }
 }

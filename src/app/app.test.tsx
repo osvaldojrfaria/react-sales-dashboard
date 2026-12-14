@@ -211,6 +211,50 @@ describe('orders', () => {
     expect(router.state.location.search).toBe(`?q=${order.id}`)
   })
 
+  it('filters by status and month from the charts in the header', async () => {
+    const { user, search } = renderApp('/orders')
+    await screen.findByRole('table')
+    const statuses = screen.getByRole('heading', { name: 'Orders by status' }).parentElement!
+    await user.click(within(statuses).getByRole('button', { name: /^Cancelled/ }))
+    expect(search().get('status')).toBe('cancelled')
+    // The month bars are a mouse shortcut for the date fields.
+    const march = () => document.querySelector<HTMLElement>('[data-month="2026-03-01"]')!
+    await user.click(march())
+    expect(search().get('from')).toBe('2026-03-01')
+    expect(search().get('to')).toBe('2026-03-31')
+    await waitFor(() =>
+      expect(rows().every((r) => r.textContent?.includes('Cancelled') && r.textContent.includes('Mar'))).toBe(
+        true,
+      ),
+    )
+    // Same month again: back to all dates.
+    await user.click(march())
+    expect(search().get('from')).toBeNull()
+  })
+
+  it('shows the order progress and steps to the next order in the list', async () => {
+    const { user, router } = renderApp('/orders?status=delivered')
+    await screen.findByRole('table')
+    const first = within(rows()[0]).getByRole('link').textContent!
+    const second = within(rows()[1]).getByRole('link').textContent!
+    await user.click(within(rows()[0]).getByRole('link'))
+    const dialog = await screen.findByRole('dialog', { name: `Order ${first}` })
+    const progress = await within(dialog).findByRole('list', { name: 'Progress' })
+    expect(
+      within(progress)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([
+      expect.stringMatching(/^Order placed/),
+      expect.stringMatching(/^Handed to carrier/),
+      expect.stringMatching(/^Delivered to customer/),
+    ])
+    expect(within(dialog).getByRole('button', { name: 'Previous order' })).toBeDisabled()
+    await user.click(within(dialog).getByRole('button', { name: 'Next order' }))
+    expect(await screen.findByRole('dialog', { name: `Order ${second}` })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?status=delivered')
+  })
+
   it('tells when an order does not exist', async () => {
     renderApp('/orders/SO-1')
     expect(await screen.findByText('This order does not exist.')).toBeInTheDocument()
@@ -246,6 +290,8 @@ describe('orders', () => {
 })
 
 describe('customers', () => {
+  const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1)
+
   it('lists customers by total spent and opens one with its history', async () => {
     const { user } = renderApp('/customers')
     const table = await screen.findByRole('table')
@@ -266,6 +312,31 @@ describe('customers', () => {
     await user.type(screen.getByRole('searchbox'), customer.email)
     await waitFor(() => expect(search().get('q')).toBe(customer.email))
     await waitFor(() => expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(2))
+  })
+
+  it('filters by activity from the chart in the header', async () => {
+    const { user, search } = renderApp('/customers')
+    await screen.findByRole('table')
+    const activity = screen.getByRole('heading', { name: 'Activity', level: 2 }).parentElement!
+    await user.click(within(activity).getByRole('button', { name: /^Lapsed/ }))
+    expect(search().get('activity')).toBe('lapsed')
+    await waitFor(() => expect(rows().every((r) => r.textContent?.includes('Lapsed'))).toBe(true))
+    const lapsed =
+      dataset.customers.length -
+      db.listCustomers({ page: 1, size: 25, sort: 'name', dir: 'asc', q: '', activity: 'active' }).total -
+      db.listCustomers({ page: 1, size: 25, sort: 'name', dir: 'asc', q: '', activity: 'atRisk' }).total
+    expect(screen.getByText(`${lapsed} customers`)).toBeInTheDocument()
+  })
+
+  it('shows a customer with their spend per month and the first orders', async () => {
+    const customer = db.listCustomers({ page: 1, size: 1, sort: 'orders', dir: 'desc', q: '' }).items[0]
+    const { user } = renderApp(`/customers/${customer.id}`)
+    expect(await screen.findByRole('heading', { name: customer.name, level: 1 })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Spend per month' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'What they buy' })).toBeInTheDocument()
+    expect(rows()).toHaveLength(12)
+    await user.click(screen.getByRole('button', { name: `Show all ${customer.orders} orders` }))
+    expect(rows()).toHaveLength(customer.orders)
   })
 
   it('handles an unknown customer', async () => {

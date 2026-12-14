@@ -1,5 +1,8 @@
 import {
   CircleCheck,
+  Globe,
+  Smartphone,
+  Store,
   CircleX,
   Clock,
   Cpu,
@@ -10,7 +13,7 @@ import {
   Truck,
   type LucideIcon,
 } from 'lucide-react'
-import type { Category, OrderStatus } from '../api/types'
+import type { Category, Channel, OrderStatus } from '../api/types'
 
 export const CATEGORY_ICON: Record<Category, LucideIcon> = {
   electronics: Cpu,
@@ -25,4 +28,10 @@ export const STATUS_ICON: Record<OrderStatus, LucideIcon> = {
   shipped: Truck,
   delivered: CircleCheck,
   cancelled: CircleX,
+}
+
+export const CHANNEL_ICON: Record<Channel, LucideIcon> = {
+  web: Globe,
+  mobile: Smartphone,
+  marketplace: Store,
 }
